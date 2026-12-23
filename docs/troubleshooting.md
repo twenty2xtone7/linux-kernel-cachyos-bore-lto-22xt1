@@ -36,7 +36,7 @@ build tree manifest mismatch; falling back to clean build
 Check `$WORK_ROOT/builds/<build>/build-state.json`. `--clean` forces fresh.
 `make clean`/`mrproper` are never run by these scripts.
 
-## OOM during LTO link (8 GB RAM target)
+## OOM during LTO link on low-RAM hosts
 
 Use lower limits:
 

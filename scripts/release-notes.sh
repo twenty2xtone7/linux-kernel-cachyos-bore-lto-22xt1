@@ -78,8 +78,7 @@ checks = "\n".join(f"- {k}: {'PASS' if v is True else 'FAIL' if v is False else 
                    for k, v in sorted(rep.get("checks", {}).items()))
 notes = f"""# {pkg_name} {cur['pkgver']}-{cur['pkgrel']}
 
-Custom CachyOS **BORE + Clang ThinLTO** kernel for the Lenovo ThinkPad X395
-(AMD Ryzen 5 PRO 3500U, Picasso, 8 GB RAM). The official Arch/CachyOS
+Custom CachyOS **BORE + Clang ThinLTO** kernel. The official Arch/CachyOS
 `linux-cachyos-bore-lto` kernel is never replaced, removed or modified.
 
 ## Build identity

@@ -2,7 +2,7 @@
 
 Automated CI/CD for a custom **CachyOS BORE + Clang ThinLTO** kernel on Arch Linux.
 
-- Target: Lenovo ThinkPad X395 — AMD Ryzen 5 PRO 3500U (Picasso), 8 GB RAM.
+- Target: generic x86-64-v3 kernel with Zen+ (`znver1`) compiler tuning.
 - Source: official `CachyOS/linux-cachyos` `linux-cachyos-bore` with
   `_use_llvm_lto=thin` + `_use_lto_suffix=yes` (`linux-cachyos-bore-lto`).
 - Packages: `linux-cachyos-bore-lto-custom` + `-headers`.
@@ -12,7 +12,7 @@ Automated CI/CD for a custom **CachyOS BORE + Clang ThinLTO** kernel on Arch Lin
 ## Layout
 
 - `upstream/` — pinned official PKGBUILD, config, patches, GPG keys, `lock.json`.
-- `config/build.conf` — package identity, Picasso tuning, jobs/load limits.
+- `config/build.conf` — package identity, compiler tuning, jobs/load limits.
 - `config/custom.config` — persistent config overlay (CACHY, BORE, ThinLTO, x86-64-v3).
 - `patches/custom/` — optional patches applied after official patches; conflicts abort.
 - `scripts/` — sync, build, validate, install/rollback, release notes.

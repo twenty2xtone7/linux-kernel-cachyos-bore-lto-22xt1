@@ -76,11 +76,11 @@ present verbatim; otherwise build fails. This pins:
 - `CONFIG_GENERIC_CPU=y`, `CONFIG_X86_64_VERSION=3`,
   `CONFIG_X86_NATIVE_CPU`/`CONFIG_MZEN4` unset
 - custom compiler hint `KCFLAGS=-mtune=znver1` via `CUSTOM_KCFLAGS` in
-  `config/build.conf` (Picasso/Zen+ tuning without changing ISA baseline).
+  `config/build.conf` (Zen+ tuning without changing the ISA baseline).
 
 ## Memory / parallel limits
 
-Defaults for target laptop: `MAKE_JOBS=3`, `MAKE_LOAD=3`, `LTO_LINK_JOBS=1`.
+Defaults: `MAKE_JOBS=3`, `MAKE_LOAD=3`, `LTO_LINK_JOBS=1`.
 `CUSTOM_KCFLAGS` and `LLVM_PARALLEL_LINK_JOBS` are appended to the upstream
 `BUILD_FLAGS` by `scripts/prepare-pkgbuild.py`, and all `-j$(nproc)` calls in
 upstream `build()` are rewritten to `-j${MAKE_JOBS:-$(nproc)}`.
