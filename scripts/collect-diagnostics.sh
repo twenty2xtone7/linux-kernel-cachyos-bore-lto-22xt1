@@ -41,6 +41,17 @@ mkdir -p "$OUT"
 if [[ -d "$WORK_ROOT/logs" ]]; then
     cp -a "$WORK_ROOT/logs/." "$OUT/" 2>/dev/null || true
 fi
+if [[ -d "$WORK_ROOT/incremental" ]]; then
+    mkdir -p "$OUT/incremental"
+    [[ -d "$WORK_ROOT/incremental/logs" ]] && cp -a "$WORK_ROOT/incremental/logs/." "$OUT/incremental/" 2>/dev/null || true
+    for f in build-state.json source-state.json; do
+        [[ -f "$WORK_ROOT/incremental/$f" ]] && cp -f "$WORK_ROOT/incremental/$f" "$OUT/$f" 2>/dev/null || true
+    done
+    # Save .rej context if a patch conflicted; never modify the tree.
+    find "$WORK_ROOT/incremental" -maxdepth 5 -type f -name '*.rej' \
+        -exec cp --parents {} "$OUT/" \; 2>/dev/null || true
+fi
+# Legacy per-version build dirs, if present.
 if [[ -d "$WORK_ROOT/builds" ]]; then
     for bdir in "$WORK_ROOT/builds"/*/; do
         [[ -d "$bdir" ]] || continue
@@ -48,7 +59,6 @@ if [[ -d "$WORK_ROOT/builds" ]]; then
         mkdir -p "$OUT/$safe/logs"
         [[ -d "$bdir/logs" ]] && cp -a "$bdir/logs/." "$OUT/$safe/logs/" 2>/dev/null || true
         [[ -f "$bdir/build-state.json" ]] && cp -f "$bdir/build-state.json" "$OUT/$safe/" 2>/dev/null || true
-        # Save .rej context if a patch conflicted; never modify the tree.
         find "$bdir/src" -maxdepth 4 -type f -name '*.rej' -exec cp --parents {} "$OUT/$safe/" \; 2>/dev/null || true
     done
 fi

@@ -11,6 +11,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/scripts/lib.sh"
 
 SRC_DIR="" PKGBUILD="" UPSTREAM_CONFIG="" CUSTOM_CONFIG="" PATCHES_DIR="" FINGERPRINT=""
+CONFIG_ONLY=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --src-dir) SRC_DIR="${2:?}"; shift 2 ;;
@@ -19,6 +20,7 @@ while [[ $# -gt 0 ]]; do
         --custom-config) CUSTOM_CONFIG="${2:?}"; shift 2 ;;
         --patches-dir) PATCHES_DIR="${2:?}"; shift 2 ;;
         --fingerprint) FINGERPRINT="${2:?}"; shift 2 ;;
+        --configure-only) CONFIG_ONLY=1; shift ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -30,15 +32,17 @@ done
 [[ -d "$PATCHES_DIR" ]] || die "patches dir not found: $PATCHES_DIR"
 
 # Staging files expected by the official PKGBUILD prepare().
-cp -f "$UPSTREAM_CONFIG" "$SRC_DIR/config"
-staged_patches=()
-shopt -s nullglob
-for p in "$PATCHES_DIR"/*.patch; do
-    cp -f "$p" "$SRC_DIR/$(basename "$p")"
-    staged_patches+=("$(basename "$p")")
-done
-shopt -u nullglob
-[[ ${#staged_patches[@]} -gt 0 ]] || die "no patches staged in $PATCHES_DIR"
+if [[ "$CONFIG_ONLY" -eq 0 ]]; then
+    cp -f "$UPSTREAM_CONFIG" "$SRC_DIR/config"
+    staged_patches=()
+    shopt -s nullglob
+    for p in "$PATCHES_DIR"/*.patch; do
+        cp -f "$p" "$SRC_DIR/$(basename "$p")"
+        staged_patches+=("$(basename "$p")")
+    done
+    shopt -u nullglob
+    [[ ${#staged_patches[@]} -gt 0 ]] || die "no patches staged in $PATCHES_DIR"
+fi
 
 # makepkg helper functions used by the PKGBUILD functions; provide minimal
 # versions when sourcing the PKGBUILD outside makepkg.
@@ -66,13 +70,17 @@ source "$PKGBUILD"
 [[ "$_use_llvm_lto" != "none" ]] || die "refusing to build without LTO"
 
 cd "$SRC_DIR"
-log "running official CachyOS prepare()"
-prepare
+if [[ "$CONFIG_ONLY" -eq 0 ]]; then
+    log "running official CachyOS prepare()"
+    prepare
 
-# Apply persistent custom config overlay after upstream selections.
-"$ROOT_DIR/scripts/apply-custom-config.sh" "$CUSTOM_CONFIG" "$SRC_DIR/$_srcname"
+    # Apply persistent custom config overlay after upstream selections.
+    "$ROOT_DIR/scripts/apply-custom-config.sh" "$CUSTOM_CONFIG" "$SRC_DIR/$_srcname"
 
-log "normalising custom config with olddefconfig/prepare"
+    log "normalising custom config with olddefconfig/prepare"
+else
+    log "refreshing configuration in persistent incremental tree"
+fi
 make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" olddefconfig
 make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
 make -C "$SRC_DIR/$_srcname" -s kernelrelease >"$SRC_DIR/$_srcname/version"

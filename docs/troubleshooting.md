@@ -21,19 +21,22 @@ Preparation applies official patches and then `patches/custom/*.patch` via
 the upstream `patch -Np1` loop; any rejected hunk or resulting `.rej` aborts
 with files named. Resolve/rebase custom patch against the new official
 source/patchset; do not add `|| true` or delete the check. Logs are under
-`$WORK_ROOT/builds/<build>/logs/prepare.log`.
+`$WORK_ROOT/incremental/logs/` (`prepare.log`, `incremental-prepare.log`).
 
-## Incremental build not reused
+## Incremental tree not reused / rebuilt from zero
 
-Expected if any fingerprint changed: upstream source/PKGBUILD/config/patches,
-custom config, custom patches, transform/prepare scripts, compiler tools
-(clang/lld/rustc/pahole), or architecture. Log line:
+Expected if the compiler toolchain changed, the incremental tree schema/state is
+missing/corrupt, or an incremental build failed and triggered the automatic
+clean-tree retry. Log lines include:
 
 ```
-build tree manifest mismatch; falling back to clean build
+incremental tree schema/toolchain mismatch; falling back to clean build
+incremental build failed; automatically retrying with a clean incremental tree
 ```
 
-Check `$WORK_ROOT/builds/<build>/build-state.json`. `--clean` forces fresh.
+Check `$WORK_ROOT/incremental/build-state.json` and
+`$WORK_ROOT/incremental/source-state.json`; logs are under
+`$WORK_ROOT/incremental/logs/`. `--clean` forces fresh.
 `make clean`/`mrproper` are never run by these scripts.
 
 ## OOM during LTO link on low-RAM hosts
@@ -81,7 +84,9 @@ Previous custom backup under `/var/lib/cachyos-kernel-ci/backups/` supports
 
 ## CI cache invalid
 
-Cache is untrusted; build logs show fallback clean. If cache restore consumes
-space or repeatedly misses, check cache key outputs in monitor logs and
-`prune-cache.sh --keep 2`. Releases/artifacts retain historical successful
-builds independently of cache.
+Cache is untrusted; build logs show fallback clean. The cache key is stable
+across upstream versions (based only on config/transform scripts/custom
+patches), so a restored tree is updated incrementally for a new CachyOS release.
+If a toolchain/schema mismatch occurs, `build.sh` wipes only the incremental
+tree and rebuilds cleanly; `prune-cache.sh` removes temporary/legacy entries.
+Releases/artifacts retain historical successful builds independently of cache.

@@ -2,16 +2,25 @@
 
 ## Build locally
 
-Prerequisites: Arch Linux with `base-devel`, `clang llvm lld`,
-`pahole>=1:1.32-2`, Rust toolchain/bindgen/rust-src and upstream makedepends.
-`./scripts/check-deps.sh` reports missing packages and the exact `pacman -S`
-command. If a dependency is intentionally skipped for inspection, use
-`--skip-deps` (not for release installs).
+Quickest local workflow — sync latest CachyOS, incremental build, install:
+
+```bash
+./scripts/update-local.sh
+```
+
+Or build without installing:
 
 ```bash
 ./scripts/build.sh --dry-run
 ./scripts/build.sh --jobs 3 --lto-jobs 1 --load 3
 ```
+
+The persistent kernel tree is `$WORK_ROOT/incremental/` (default
+`~/.cache/cachyos-kernel-ci/incremental/`). A new upstream version updates it
+incrementally via `scripts/sync-kernel-tree.py`: unchanged files keep mtimes,
+changed files are touched, old object files stay, `make` rebuilds only deltas.
+Toolchain mismatch or incremental build failure triggers a clean-tree fallback
+once. `--clean` forces a fresh tree.
 
 Environment / flags:
 
@@ -75,9 +84,11 @@ Workflow `.github/workflows/kernel-ci.yml`:
   or push). It runs in `archlinux:base-devel` with `--privileged`, restores
   `cache/kernel` via `actions/cache/restore`, installs deps, creates
   unprivileged `builder` user, runs the same `scripts/build.sh` as local,
-  collects failure diagnostics (`scripts/collect-diagnostics.sh`), prunes old
-  cache trees (`--keep 2`), saves cache only on success, uploads logs/dist
-  artifacts.
+  collects failure diagnostics (`scripts/collect-diagnostics.sh`), prunes
+  temporary/legacy cache entries (`prune-cache.sh`), saves cache only on
+  success, uploads logs/dist artifacts. Cache key is stable across upstream
+  versions (hash of config/transform scripts/custom patches only), so a new
+  CachyOS build updates the restored incremental tree instead of starting from 0.
 - **Release** job only after successful build/validation (unless manual
   `release=false`); creates/updates GitHub Release tag
   `custom-kernel-<pkgver>-<pkgrel>-<fingerprint12>` with both `.pkg.tar.zst`,

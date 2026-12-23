@@ -117,16 +117,20 @@ jobs:
           if [[ "$EVENT_NAME" == "push" || "$FORCE_INPUT" == "true" ]]; then force=true; fi
           build=false
           if [[ "$force" == "true" || "$CHANGED" == "true" ]]; then build=true; fi
+          # Stable incremental cache key: deliberately excludes upstream
+          # version/fingerprint so a new CachyOS release restores the previous
+          # kernel build tree and rebuilds only changed source files.
           config_hash="$(
             {
               sha256sum config/build.conf config/custom.config \
                 scripts/prepare-pkgbuild.py scripts/prepare-source.sh \
-                scripts/apply-custom-config.sh scripts/verify-config.sh
+                scripts/apply-custom-config.sh scripts/verify-config.sh \
+                scripts/sync-kernel-tree.py
               find patches/custom -maxdepth 1 -type f -name '*.patch' -print0 |
                 LC_ALL=C sort -z | xargs -0 -r sha256sum
             } | sha256sum | awk '{print substr($1,1,16)}'
           )"
-          cache_key="cachyos-kernel-v1-${PKGVER}-${PKGREL}-${FINGERPRINT:0:16}-${config_hash}"
+          cache_key="cachyos-kernel-incremental-v2-${config_hash}"
           {
             echo "build=$build"
             echo "force=$force"

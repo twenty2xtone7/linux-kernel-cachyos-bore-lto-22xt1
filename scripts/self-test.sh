@@ -137,6 +137,47 @@ if "$ROOT_DIR/scripts/verify-config.sh" "$TMP/ksrc/.config" "$ROOT_DIR/config/cu
     die "verify-config accepted a forbidden LTO_NONE config"
 fi
 
+log "self-test: delta source sync preserves unchanged mtimes/build artifacts"
+python3 - "$TMP/sync-test" "$ROOT_DIR/scripts/sync-kernel-tree.py" <<'PY'
+import os, subprocess, sys, tarfile, time
+from pathlib import Path
+base, script = Path(sys.argv[1]), sys.argv[2]
+base.mkdir(parents=True)
+from_tree = base / "newtree"
+to_tree = base / "kernel"
+patch_dir = base / "patches"
+for p in (from_tree, to_tree, patch_dir):
+    p.mkdir()
+# Tar with top-level newtree/ containing a.txt (same), b.txt (changed), new.txt (added).
+with tarfile.open(base / "src.tar.gz", "w:gz") as tf:
+    for name, data in (("a.txt", "same\n"), ("b.txt", "new\n"), ("new.txt", "added\n")):
+        p = from_tree / name
+        p.write_text(data)
+        tf.add(p, arcname=f"newtree/{name}")
+# Prepared from-tree should match tar for these files.
+(from_tree / "b.txt").write_text("new\n")
+(to_tree / "a.txt").write_text("same\n")
+(to_tree / "b.txt").write_text("old\n")
+(to_tree / "removed.txt").write_text("gone\n")
+(to_tree / "artifact.o").write_bytes(b"object")
+os.utime(to_tree / "a.txt", (1000000000, 1000000000))
+import json
+(base / "state.json").write_text(json.dumps({"schema": 1, "paths": ["a.txt", "b.txt", "removed.txt"]}))
+cmd = [sys.executable, script, "--tarball", str(base / "src.tar.gz"),
+       "--patch-dir", str(patch_dir), "--from-tree", str(from_tree),
+       "--to-tree", str(to_tree), "--state", str(base / "state.json")]
+out = subprocess.run(cmd, check=True, text=True, capture_output=True).stdout
+assert "copied=2" in out and "removed=1" in out, out
+assert abs((to_tree / "a.txt").stat().st_mtime - 1000000000) < 1
+assert (to_tree / "b.txt").read_text() == "new\n"
+assert (to_tree / "new.txt").read_text() == "added\n"
+assert not (to_tree / "removed.txt").exists()
+assert (to_tree / "artifact.o").exists()
+out2 = subprocess.run(cmd, check=True, text=True, capture_output=True).stdout
+assert "copied=0" in out2 and "unchanged=3" in out2, out2
+print("delta sync assertions ok")
+PY
+
 log "self-test: dry-run plan"
 "$ROOT_DIR/scripts/build.sh" --dry-run --skip-deps >/dev/null
 

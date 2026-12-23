@@ -60,9 +60,13 @@ are verified against official b2sums.
 ## Updating manually
 
 ```bash
-./scripts/sync-upstream.sh          # update snapshot + lock
-./scripts/build.sh --dry-run       # inspect new version/packages
+./scripts/update-local.sh            # sync latest + incremental build + install
+./scripts/update-local.sh --no-install
+./scripts/build.sh --dry-run         # inspect plan
 ```
 
-Patch conflicts or PKGBUILD layout changes fail loudly during sync or
-`prepare-pkgbuild.py`/`prepare-source.sh`, never silently.
+A new upstream release is prepared in a temporary tree and delta-synced into
+`$WORK_ROOT/incremental/kernel`; unchanged files keep their mtimes so make
+reuses existing objects. Patch conflicts or PKGBUILD layout changes fail loudly
+during sync/prepare, never silently. CI restores the same incremental tree from
+a stable cache key across upstream versions.

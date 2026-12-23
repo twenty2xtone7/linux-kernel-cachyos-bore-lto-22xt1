@@ -26,33 +26,31 @@ upstream/source/*.asc       upstream/lock.json (hashes, commits, b2sum)
 
 ## Build state / cache validity
 
-`build-state.json` records:
-
-- schema, status
-- `source_fingerprint` (upstream PKGBUILD/config/.SRCINFO/source b2sum/patches)
-- `config_fingerprint` (custom config + transform/prepare scripts + build
-  params)
-- `custom_patch_fingerprint`
-- `toolchain_fingerprint` (clang, ld.lld, rustc, pahole versions + arch)
-- `prepared_fingerprint`
-- expected `kernel_release`
-- upstream/patches commit + source b2sum + custom KCFLAGS
+One persistent kernel tree lives under
+`$WORK_ROOT/incremental/{kernel,pkgbuild}`. `build-state.json` records schema
+2, status, toolchain fingerprint, source/config/custom-patch fingerprints,
+prepared fingerprint, expected kernel release and upstream provenance;
+`source-state.json` records the source-path manifest for delta sync.
 
 On every build:
 
-1. Existing build tree is reused only if the manifest matches all fingerprints,
-   `pkgbuild/.prepared` matches, the source `version` matches, and
-   `verify-config.sh` passes.
-2. Any mismatch, incomplete tree, or `--clean` wipes only that build tree and
-   starts fresh. `make mrproper`/`make clean` are never invoked.
-3. CI cache restore is treated as untrusted input: same validation runs inside
-   `build.sh` after restore.
-4. `makepkg --noextract --noprepare` avoids source re-extraction/patch replay
-   and lets `make` incrementally rebuild changed objects.
-5. Package generation writes to a staging dir; `dist/` is only modified after
-   validation succeeds.
-6. Source/config/patch/compiler changes naturally produce a new build key
-   (clean fallback); repeated builds with identical inputs reuse the tree.
+1. Existing tree is reused directly only when schema/status/toolchain and all
+   fingerprints match, `version` matches, and `verify-config.sh` passes.
+2. If toolchain/schema/tree is invalid/incomplete, the incremental tree is
+   wiped and rebuilt cleanly; `make clean`/`mrproper` are never invoked.
+3. If upstream source/patches/config changed, the new revision is prepared in a
+   temporary tree (official patches/config). Then `scripts/sync-kernel-tree.py`
+   copies only changed/added source files into `incremental/kernel`, removes
+   deleted source files, preserves mtimes for unchanged files, and leaves build
+   artifacts in place. `make` therefore rebuilds only changed files.
+4. `.config`/`version`/`localversion.*` are synced and the stable tree is
+   refreshed with `olddefconfig`/`prepare`; configuration is re-verified.
+5. Package generation writes to a staging dir; `dist/` changes only after
+   validation succeeds. Previous retained builds are never deleted.
+6. If an incrementally updated tree fails to build, one automatic clean-tree
+   retry is attempted before failing (`--no-clean-fallback` disables).
+7. CI uses a stable incremental cache key independent of upstream version, so
+   new CachyOS releases restore the previous tree and update incrementally.
 
 ## Kernel identity
 

@@ -21,25 +21,30 @@ Automated CI/CD for a custom **CachyOS BORE + Clang ThinLTO** kernel on Arch Lin
 ## Local
 
 ```bash
-./scripts/sync-upstream.sh   # refresh upstream snapshot
+./scripts/update-local.sh    # sync latest CachyOS → incremental build → install
+./scripts/update-local.sh --no-install   # build/validate/package only
 ./scripts/self-test.sh       # fast checks; no kernel build
 ./scripts/build.sh --dry-run # inspect plan; no kernel build
-./scripts/build.sh           # build + validate + package
-sudo ./scripts/install-local.sh
+./scripts/build.sh           # build current snapshot only
 sudo ./scripts/rollback-local.sh
 ```
 
-Defaults: `MAKE_JOBS=3`, `LTO_LINK_JOBS=1`, `MAKE_LOAD=3`. Override with
-`--jobs N --lto-jobs N --load N`. Builds are cached under
-`~/.cache/cachyos-kernel-ci/`; validated builds go to `dist/` and previous
-builds are retained.
+One persistent kernel tree lives under `~/.cache/cachyos-kernel-ci/incremental/`.
+On a new CachyOS release the new source is prepared in a temporary tree and
+delta-synced in: unchanged files keep their mtimes, changed files are touched,
+existing object files stay, so `make` rebuilds only what changed. Compiler/tree
+mismatches or a failed incremental build automatically fall back to a clean tree.
+Defaults: `MAKE_JOBS=3`, `LTO_LINK_JOBS=1`, `MAKE_LOAD=3`; override with
+`--jobs N --lto-jobs N --load N`. Validated builds go to `dist/` (previous builds retained).
 
 ## CI
 
 Workflow checks upstream daily, builds only when relevant files change, uses
-the same `scripts/build.sh`, validates before publish, caches/restores build
-trees with manifest validation and clean fallback, uploads logs/artifacts, and
-creates a GitHub Release only after successful validation.
+the same `scripts/build.sh`, validates before publish, and creates a GitHub
+Release only after successful validation. The Actions cache uses a stable
+incremental key (not tied to the upstream version), so a new CachyOS release
+restores the earlier build tree and rebuilds incrementally; cache state is
+validated and falls back cleanly if incompatible.
 
 ## Safety
 
