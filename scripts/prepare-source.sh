@@ -13,6 +13,7 @@ source "$ROOT_DIR/scripts/lib.sh"
 SRC_DIR="" PKGBUILD="" UPSTREAM_CONFIG="" CUSTOM_CONFIG="" PATCHES_DIR="" FINGERPRINT=""
 OVERRIDES_CONFIG="" BASELINE_FILE=""
 CONFIG_ONLY=0
+SKIP_PREPARE=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --src-dir) SRC_DIR="${2:?}"; shift 2 ;;
@@ -24,6 +25,7 @@ while [[ $# -gt 0 ]]; do
         --patches-dir) PATCHES_DIR="${2:?}"; shift 2 ;;
         --fingerprint) FINGERPRINT="${2:?}"; shift 2 ;;
         --configure-only) CONFIG_ONLY=1; shift ;;
+        --skip-prepare) SKIP_PREPARE=1; shift ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -77,12 +79,35 @@ source "$PKGBUILD"
 cd "$SRC_DIR"
 if [[ "$CONFIG_ONLY" -eq 0 ]]; then
     log "running official CachyOS prepare()"
-    prepare
+    if [[ "$SKIP_PREPARE" -eq 1 ]]; then
+        # Interactive configuration only needs patches + .config; upstream
+        # prepare() calls `make prepare` and `make config`, which compile host
+        # tools/Rust bindings and can be slow or OOM. Skip just those two.
+        make() {
+            local last=""
+            if [[ $# -gt 0 ]]; then last="${!#}"; fi
+            case "$last" in
+                prepare|config) return 0 ;;
+                *) command make "$@" ;;
+            esac
+        }
+    fi
+    # Upstream prepare() uses `yes "" | make config`; with pipefail that can
+    # report 141 (SIGPIPE) even when make succeeds, so mirror makepkg's shell.
+    set +o pipefail
+    if ! prepare; then
+        set -o pipefail
+        die "official CachyOS prepare() failed"
+    fi
+    set -o pipefail
+    if [[ "$SKIP_PREPARE" -eq 1 ]]; then unset -f make; fi
 
     # Apply persistent custom config overlay after upstream selections.
     "$ROOT_DIR/scripts/apply-custom-config.sh" "$CUSTOM_CONFIG" "$SRC_DIR/$_srcname"
     make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" olddefconfig
-    make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
+    if [[ "$SKIP_PREPARE" -eq 0 ]]; then
+        make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
+    fi
     "$ROOT_DIR/scripts/verify-config.sh" "$SRC_DIR/$_srcname/.config" "$CUSTOM_CONFIG" none
 
     # Baseline without interactive overrides, used by configure.sh to compute
@@ -97,13 +122,17 @@ if [[ "$CONFIG_ONLY" -eq 0 ]]; then
             log "applying persistent interactive config overrides"
             "$ROOT_DIR/scripts/apply-custom-config.sh" "$OVERRIDES_CONFIG" "$SRC_DIR/$_srcname"
             make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" olddefconfig
-            make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
+            if [[ "$SKIP_PREPARE" -eq 0 ]]; then
+                make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
+            fi
         fi
     fi
 else
     log "refreshing configuration in persistent incremental tree"
     make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" olddefconfig
-    make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
+    if [[ "$SKIP_PREPARE" -eq 0 ]]; then
+        make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
+    fi
 fi
 make -C "$SRC_DIR/$_srcname" -s kernelrelease >"$SRC_DIR/$_srcname/version"
 if [[ -n "$OVERRIDES_CONFIG" && -f "$OVERRIDES_CONFIG" ]]; then

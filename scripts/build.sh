@@ -21,7 +21,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/scripts/lib.sh"
 
 SYNC=0 CLEAN=0 DRY_RUN=0 PREPARE_ONLY=0 SKIP_DEPS=0 PROFILE="" PREVIOUS_LOCK=""
-NO_CLEAN_FALLBACK=0
+NO_CLEAN_FALLBACK=0 SKIP_PREPARE=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --sync) SYNC=1; shift ;;
@@ -37,6 +37,7 @@ while [[ $# -gt 0 ]]; do
         --skip-deps) SKIP_DEPS=1; shift ;;
         --previous-lock) PREVIOUS_LOCK="${2:?}"; shift 2 ;;
         --no-clean-fallback) NO_CLEAN_FALLBACK=1; shift ;;
+        --skip-prepare) SKIP_PREPARE=1; shift ;;
         -h|--help) sed -n '1,33p' "$0"; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
@@ -258,6 +259,9 @@ generate_pkgbuild() {
         --lto-mode "$LTO_MODE" --processor-opt "$PROCESSOR_OPT" "${cp_args[@]}"
 }
 
+PREPARE_EXTRA_ARGS=()
+if [[ "$SKIP_PREPARE" -eq 1 ]]; then PREPARE_EXTRA_ARGS+=(--skip-prepare); fi
+
 fresh_prepare() {
     log "preparing fresh incremental tree"
     rm -rf "$INCR_ROOT"
@@ -279,7 +283,7 @@ fresh_prepare() {
             --overrides-config "$OVERRIDES_CONFIG" \
             --baseline-file "$INCR_ROOT/baseline.config" \
             --patches-dir "$PATCH_STAGE" \
-            --fingerprint "$PREPARED_FP" >"$LOGS_DIR/prepare.log" 2>&1; then
+            --fingerprint "$PREPARED_FP" "${PREPARE_EXTRA_ARGS[@]}" >"$LOGS_DIR/prepare.log" 2>&1; then
         warn "source preparation failed; log: $LOGS_DIR/prepare.log"
         tail -n 120 "$LOGS_DIR/prepare.log" >&2 || true
         exit 1
@@ -305,7 +309,7 @@ incremental_update_prepare() {
             --overrides-config "$OVERRIDES_CONFIG" \
             --baseline-file "$next/baseline.config" \
             --patches-dir "$PATCH_STAGE" \
-            --fingerprint "$PREPARED_FP" >"$LOGS_DIR/incremental-prepare.log" 2>&1; then
+            --fingerprint "$PREPARED_FP" "${PREPARE_EXTRA_ARGS[@]}" >"$LOGS_DIR/incremental-prepare.log" 2>&1; then
         warn "preparing new revision failed (patch/config conflict); log: $LOGS_DIR/incremental-prepare.log"
         tail -n 120 "$LOGS_DIR/incremental-prepare.log" >&2 || true
         rm -rf "$next"
@@ -332,7 +336,7 @@ incremental_update_prepare() {
             --custom-config "$ROOT_DIR/config/custom.config" \
             --overrides-config "$OVERRIDES_CONFIG" \
             --patches-dir "$PATCH_STAGE" \
-            --fingerprint "$PREPARED_FP" >"$LOGS_DIR/configure.log" 2>&1; then
+            --fingerprint "$PREPARED_FP" "${PREPARE_EXTRA_ARGS[@]}" >"$LOGS_DIR/configure.log" 2>&1; then
         warn "refreshing persistent tree config failed; log: $LOGS_DIR/configure.log"
         tail -n 120 "$LOGS_DIR/configure.log" >&2 || true
         return 1

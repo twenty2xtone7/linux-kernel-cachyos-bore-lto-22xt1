@@ -27,7 +27,7 @@ if [[ ! -t 0 || ! -t 1 ]]; then
     die "interactive configuration needs a terminal (run ./scripts/configure.sh from your terminal)"
 fi
 
-BUILD_ARGS=(--prepare-only)
+BUILD_ARGS=(--prepare-only --skip-prepare)
 if [[ "$SKIP_DEPS" -eq 1 ]]; then BUILD_ARGS+=(--skip-deps); fi
 log "preparing kernel tree for interactive configuration"
 "$ROOT_DIR/scripts/build.sh" "${BUILD_ARGS[@]}"
