@@ -238,6 +238,13 @@ stage_pkgbuild_src() {
     cp -f "$ROOT_DIR/upstream/$UPSTREAM_DIR/config" "$SRC_STAGE_DIR/config"
     find "$SRC_STAGE_DIR" -maxdepth 1 -type f -name '*.patch' -delete
     cp -f "$PATCH_STAGE"/*.patch "$SRC_STAGE_DIR/"
+    # The source tree in pkgbuild/src is a symlink to $INCR_ROOT/kernel. When
+    # upstream prepare() runs `cd $_srcname`, its `../config` and `../*.patch`
+    # paths resolve relative to the symlink TARGET ($INCR_ROOT), so stage copies
+    # there as well.
+    cp -f "$ROOT_DIR/upstream/$UPSTREAM_DIR/config" "$INCR_ROOT/config"
+    find "$INCR_ROOT" -maxdepth 1 -type f -name '*.patch' -delete
+    cp -f "$PATCH_STAGE"/*.patch "$INCR_ROOT/"
     ln -sfn ../../kernel "$SRC_STAGE_DIR/$SRCNAME"
 }
 
