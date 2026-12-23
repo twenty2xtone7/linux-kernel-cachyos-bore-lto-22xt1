@@ -53,7 +53,16 @@ if [[ ${#missing_pkgs[@]} -gt 0 || ${#missing_cmds[@]} -gt 0 ]]; then
         printf '  commands: %s\n' "${missing_cmds[*]}" >&2
     fi
     if [[ ${#missing_pkgs[@]} -gt 0 ]]; then
-        printf '[kernel-ci] Install with: sudo pacman -S --needed %s\n' "${missing_pkgs[*]}" >&2
+        install_pkgs=()
+        for dep in "${missing_pkgs[@]}"; do
+            pkg="${dep%%[<>=]*}"
+            [[ -n "$pkg" ]] && install_pkgs+=("$pkg")
+        done
+        printf '[kernel-ci] Refresh repos and install: sudo pacman -Syu --needed %s\n' "${install_pkgs[*]}" >&2
+        if [[ " ${missing_pkgs[*]} " == *" pahole"* ]]; then
+            printf '[kernel-ci] If extra/pahole is older than required, install the CachyOS build explicitly: sudo pacman -S cachyos/pahole\n' >&2
+        fi
+        printf '[kernel-ci] (version constraints like >= are enforced by pacman -T, not passed to the shell unquoted)\n' >&2
     fi
     exit 1
 fi
