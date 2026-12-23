@@ -14,6 +14,7 @@ Automated CI/CD for a custom **CachyOS BORE + Clang ThinLTO** kernel on Arch Lin
 - `upstream/` — pinned official PKGBUILD, config, patches, GPG keys, `lock.json`.
 - `config/build.conf` — package identity, compiler tuning, jobs/load limits.
 - `config/custom.config` — persistent config overlay (CACHY, BORE, ThinLTO, x86-64-v3).
+- `config/overrides.config` — saved interactive `configure.sh` changes.
 - `patches/custom/` — optional patches applied after official patches; conflicts abort.
 - `scripts/` — sync, build, validate, install/rollback, release notes.
 - `.github/workflows/kernel-ci.yml` — scheduled/manual CI, cache, artifacts, releases.
@@ -21,6 +22,7 @@ Automated CI/CD for a custom **CachyOS BORE + Clang ThinLTO** kernel on Arch Lin
 ## Local
 
 ```bash
+./scripts/configure.sh      # prepare tree + open menuconfig; saves overrides
 ./scripts/update-local.sh    # sync latest CachyOS → incremental build → install
 ./scripts/update-local.sh --no-install   # build/validate/package only
 ./scripts/self-test.sh       # fast checks; no kernel build

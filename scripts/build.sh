@@ -74,11 +74,17 @@ export SOURCE_DATE_EPOCH
 
 # Persistent custom configuration + transform fingerprints.
 CUSTOM_CONFIG_FP="$(sha256_file "$ROOT_DIR/config/custom.config")"
+OVERRIDES_CONFIG="$ROOT_DIR/config/overrides.config"
+if [[ -f "$OVERRIDES_CONFIG" ]]; then
+    OVERRIDES_CONFIG_FP="$(sha256_file "$OVERRIDES_CONFIG")"
+else
+    OVERRIDES_CONFIG_FP="none"
+fi
 TRANSFORM_FP="$(files_fingerprint "$ROOT_DIR/scripts/prepare-pkgbuild.py" \
     "$ROOT_DIR/scripts/prepare-source.sh" "$ROOT_DIR/scripts/apply-custom-config.sh" \
     "$ROOT_DIR/scripts/verify-config.sh" "$ROOT_DIR/scripts/sync-kernel-tree.py")"
 BUILD_PARAMS_FP="$(sha256_string "pkg=${PKG_NAME}|suffix=${KERNEL_SUFFIX}|variant=${UPSTREAM_VARIANT}|lto=${LTO_MODE}|proc=${PROCESSOR_OPT}|kcf=${CUSTOM_KCFLAGS}")"
-CONFIG_FP="$(sha256_string "${CUSTOM_CONFIG_FP}|${TRANSFORM_FP}|${BUILD_PARAMS_FP}")"
+CONFIG_FP="$(sha256_string "${CUSTOM_CONFIG_FP}|${OVERRIDES_CONFIG_FP}|${TRANSFORM_FP}|${BUILD_PARAMS_FP}")"
 
 CUSTOM_PATCHES=()
 while IFS= read -r p; do [[ -n "$p" ]] && CUSTOM_PATCHES+=("$p"); done < <(
@@ -263,6 +269,8 @@ fresh_prepare() {
             --pkgbuild "$PKGBUILD_DIR/PKGBUILD" \
             --upstream-config "$ROOT_DIR/upstream/$UPSTREAM_DIR/config" \
             --custom-config "$ROOT_DIR/config/custom.config" \
+            --overrides-config "$OVERRIDES_CONFIG" \
+            --baseline-file "$INCR_ROOT/baseline.config" \
             --patches-dir "$PATCH_STAGE" \
             --fingerprint "$PREPARED_FP" >"$LOGS_DIR/prepare.log" 2>&1; then
         warn "source preparation failed; log: $LOGS_DIR/prepare.log"
@@ -287,6 +295,8 @@ incremental_update_prepare() {
             --pkgbuild "$next/pkgbuild/PKGBUILD" \
             --upstream-config "$ROOT_DIR/upstream/$UPSTREAM_DIR/config" \
             --custom-config "$ROOT_DIR/config/custom.config" \
+            --overrides-config "$OVERRIDES_CONFIG" \
+            --baseline-file "$next/baseline.config" \
             --patches-dir "$PATCH_STAGE" \
             --fingerprint "$PREPARED_FP" >"$LOGS_DIR/incremental-prepare.log" 2>&1; then
         warn "preparing new revision failed (patch/config conflict); log: $LOGS_DIR/incremental-prepare.log"
@@ -304,6 +314,7 @@ incremental_update_prepare() {
         return 1
     fi
     tail -n 5 "$LOGS_DIR/source-sync.log"
+    cp -f "$next/baseline.config" "$INCR_ROOT/baseline.config" 2>/dev/null || true
     cp -f "$next/pkgbuild/PKGBUILD" "$PKGBUILD_DIR/PKGBUILD"
     stage_pkgbuild_src
     rm -rf "$next"
@@ -312,6 +323,7 @@ incremental_update_prepare() {
             --pkgbuild "$PKGBUILD_DIR/PKGBUILD" \
             --upstream-config "$ROOT_DIR/upstream/$UPSTREAM_DIR/config" \
             --custom-config "$ROOT_DIR/config/custom.config" \
+            --overrides-config "$OVERRIDES_CONFIG" \
             --patches-dir "$PATCH_STAGE" \
             --fingerprint "$PREPARED_FP" >"$LOGS_DIR/configure.log" 2>&1; then
         warn "refreshing persistent tree config failed; log: $LOGS_DIR/configure.log"

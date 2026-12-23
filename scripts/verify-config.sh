@@ -6,8 +6,16 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib.sh
 source "$ROOT_DIR/scripts/lib.sh"
 
-CONFIG="${1:?usage: verify-config.sh <config> [custom.config]}"
+CONFIG="${1:?usage: verify-config.sh <config> [custom.config] [overrides.config|none]}"
 CUSTOM_CONFIG="${2:-$ROOT_DIR/config/custom.config}"
+OVERRIDES_CONFIG="${3-__auto__}"
+if [[ "$OVERRIDES_CONFIG" == "__auto__" ]]; then
+    if [[ -f "$ROOT_DIR/config/overrides.config" ]]; then
+        OVERRIDES_CONFIG="$ROOT_DIR/config/overrides.config"
+    else
+        OVERRIDES_CONFIG="none"
+    fi
+fi
 [[ -f "$CONFIG" ]] || die "config not found: $CONFIG"
 
 fail=0
@@ -37,16 +45,22 @@ for forbidden in "CONFIG_LTO_NONE=y" "CONFIG_LTO_CLANG_FULL=y" "CONFIG_LTO_CLANG
 done
 
 # Every custom overlay entry must survive olddefconfig unchanged.
-if [[ -f "$CUSTOM_CONFIG" ]]; then
+overlay_files=("$CUSTOM_CONFIG")
+if [[ "$OVERRIDES_CONFIG" != "none" && -f "$OVERRIDES_CONFIG" ]]; then
+    overlay_files+=("$OVERRIDES_CONFIG")
+fi
+for overlay_file in "${overlay_files[@]}"; do
+    [[ -f "$overlay_file" ]] || continue
     while IFS= read -r raw || [[ -n "$raw" ]]; do
         line="${raw%$'\r'}"
         if [[ -z "$line" ]]; then continue; fi
         if [[ "$line" =~ ^[[:space:]]*# ]] && [[ ! "$line" =~ ^#\ CONFIG_[A-Z0-9_]+\ is\ not\ set$ ]]; then
             continue
         fi
-        check_exact "$line" "custom config overlay"
-    done <"$CUSTOM_CONFIG"
-else
+        check_exact "$line" "config overlay ($(basename "$overlay_file"))"
+    done <"$overlay_file"
+done
+if [[ ! -f "$CUSTOM_CONFIG" ]]; then
     warn "custom config file not found: $CUSTOM_CONFIG"
     fail=1
 fi

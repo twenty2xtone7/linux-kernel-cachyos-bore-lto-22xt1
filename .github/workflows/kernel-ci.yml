@@ -122,7 +122,7 @@ jobs:
           # kernel build tree and rebuilds only changed source files.
           config_hash="$(
             {
-              sha256sum config/build.conf config/custom.config \
+              sha256sum config/build.conf config/custom.config config/overrides.config \
                 scripts/prepare-pkgbuild.py scripts/prepare-source.sh \
                 scripts/apply-custom-config.sh scripts/verify-config.sh \
                 scripts/sync-kernel-tree.py

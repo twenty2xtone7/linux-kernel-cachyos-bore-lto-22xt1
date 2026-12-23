@@ -11,6 +11,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/scripts/lib.sh"
 
 SRC_DIR="" PKGBUILD="" UPSTREAM_CONFIG="" CUSTOM_CONFIG="" PATCHES_DIR="" FINGERPRINT=""
+OVERRIDES_CONFIG="" BASELINE_FILE=""
 CONFIG_ONLY=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -18,6 +19,8 @@ while [[ $# -gt 0 ]]; do
         --pkgbuild) PKGBUILD="${2:?}"; shift 2 ;;
         --upstream-config) UPSTREAM_CONFIG="${2:?}"; shift 2 ;;
         --custom-config) CUSTOM_CONFIG="${2:?}"; shift 2 ;;
+        --overrides-config) OVERRIDES_CONFIG="${2:?}"; shift 2 ;;
+        --baseline-file) BASELINE_FILE="${2:?}"; shift 2 ;;
         --patches-dir) PATCHES_DIR="${2:?}"; shift 2 ;;
         --fingerprint) FINGERPRINT="${2:?}"; shift 2 ;;
         --configure-only) CONFIG_ONLY=1; shift ;;
@@ -76,19 +79,40 @@ if [[ "$CONFIG_ONLY" -eq 0 ]]; then
 
     # Apply persistent custom config overlay after upstream selections.
     "$ROOT_DIR/scripts/apply-custom-config.sh" "$CUSTOM_CONFIG" "$SRC_DIR/$_srcname"
+    make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" olddefconfig
+    make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
+    "$ROOT_DIR/scripts/verify-config.sh" "$SRC_DIR/$_srcname/.config" "$CUSTOM_CONFIG" none
 
-    log "normalising custom config with olddefconfig/prepare"
+    # Baseline without interactive overrides, used by configure.sh to compute
+    # a minimal persistent diff.
+    if [[ -n "$BASELINE_FILE" ]]; then
+        mkdir -p "$(dirname "$BASELINE_FILE")"
+        cp -f "$SRC_DIR/$_srcname/.config" "$BASELINE_FILE"
+    fi
+
+    if [[ -f "$OVERRIDES_CONFIG" ]]; then
+        if grep -qE '^(CONFIG_[A-Za-z0-9_]+=|# CONFIG_[A-Za-z0-9_]+ is not set$)' "$OVERRIDES_CONFIG"; then
+            log "applying persistent interactive config overrides"
+            "$ROOT_DIR/scripts/apply-custom-config.sh" "$OVERRIDES_CONFIG" "$SRC_DIR/$_srcname"
+            make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" olddefconfig
+            make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
+        fi
+    fi
 else
     log "refreshing configuration in persistent incremental tree"
+    make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" olddefconfig
+    make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
 fi
-make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" olddefconfig
-make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
 make -C "$SRC_DIR/$_srcname" -s kernelrelease >"$SRC_DIR/$_srcname/version"
-"$ROOT_DIR/scripts/verify-config.sh" "$SRC_DIR/$_srcname/.config" "$CUSTOM_CONFIG"
+if [[ -n "$OVERRIDES_CONFIG" && -f "$OVERRIDES_CONFIG" ]]; then
+    "$ROOT_DIR/scripts/verify-config.sh" "$SRC_DIR/$_srcname/.config" "$CUSTOM_CONFIG" "$OVERRIDES_CONFIG"
+else
+    "$ROOT_DIR/scripts/verify-config.sh" "$SRC_DIR/$_srcname/.config" "$CUSTOM_CONFIG" none
+fi
 
 # Any rejected hunk is a hard conflict; never continue with a partial patchset.
-if find "$SRC_DIR/$_srcname" -type f -name '*.rej' -print -quit | grep -q .; then
-    find "$SRC_DIR/$_srcname" -type f -name '*.rej' -print >&2 || true
+if find -L "$SRC_DIR/$_srcname" -type f -name '*.rej' -print -quit | grep -q .; then
+    find -L "$SRC_DIR/$_srcname" -type f -name '*.rej' -print >&2 || true
     die "patch conflicts detected (.rej files); resolve patch set before building"
 fi
 

@@ -130,12 +130,22 @@ for l in lines:
         keep.append(l)
 open(p, "w").write("\n".join(keep) + "\n")
 PY
-"$ROOT_DIR/scripts/apply-custom-config.sh" "$ROOT_DIR/config/custom.config" "$TMP/ksrc"
-"$ROOT_DIR/scripts/verify-config.sh" "$TMP/ksrc/.config" "$ROOT_DIR/config/custom.config" >/dev/null
+cat "$ROOT_DIR/config/custom.config" "$ROOT_DIR/config/overrides.config" >"$TMP/merged.config"
+"$ROOT_DIR/scripts/apply-custom-config.sh" "$TMP/merged.config" "$TMP/ksrc"
+"$ROOT_DIR/scripts/verify-config.sh" "$TMP/ksrc/.config" "$ROOT_DIR/config/custom.config" "$ROOT_DIR/config/overrides.config" >/dev/null
 printf 'CONFIG_LTO_NONE=y\n' >>"$TMP/ksrc/.config"
-if "$ROOT_DIR/scripts/verify-config.sh" "$TMP/ksrc/.config" "$ROOT_DIR/config/custom.config" >/dev/null 2>&1; then
+if "$ROOT_DIR/scripts/verify-config.sh" "$TMP/ksrc/.config" "$ROOT_DIR/config/custom.config" "$ROOT_DIR/config/overrides.config" >/dev/null 2>&1; then
     die "verify-config accepted a forbidden LTO_NONE config"
 fi
+
+log "self-test: interactively saved config diff"
+cp "$ROOT_DIR/config/custom.config" "$TMP/base.config"
+cp "$ROOT_DIR/config/custom.config" "$TMP/final.config"
+printf 'CONFIG_TEST_OVERRIDE=m\n# CONFIG_TEST_DISABLED is not set\n' >>"$TMP/final.config"
+python3 "$ROOT_DIR/scripts/config-diff.py" --baseline "$TMP/base.config" --config "$TMP/final.config" --output "$TMP/diff.config" >/dev/null
+grep -qx 'CONFIG_TEST_OVERRIDE=m' "$TMP/diff.config"
+grep -qx '# CONFIG_TEST_DISABLED is not set' "$TMP/diff.config"
+! grep -qx 'CONFIG_CACHY=y' "$TMP/diff.config"
 
 log "self-test: delta source sync preserves unchanged mtimes/build artifacts"
 python3 - "$TMP/sync-test" "$ROOT_DIR/scripts/sync-kernel-tree.py" <<'PY'

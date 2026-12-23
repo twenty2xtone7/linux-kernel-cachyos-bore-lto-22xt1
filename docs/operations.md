@@ -2,11 +2,17 @@
 
 ## Build locally
 
-Quickest local workflow — sync latest CachyOS, incremental build, install:
+Quickest local workflow — configure (optional), sync latest CachyOS, incremental
+build, install:
 
 ```bash
+./scripts/configure.sh      # interactive menuconfig; saves minimal overrides
 ./scripts/update-local.sh
 ```
+
+`configure.sh` prepares the tree first, then opens menuconfig/nconfig. Required
+BORE/ThinLTO settings remain enforced; only changes relative to the baseline are
+stored in `config/overrides.config` and re-applied/verified on builds.
 
 Or build without installing:
 
