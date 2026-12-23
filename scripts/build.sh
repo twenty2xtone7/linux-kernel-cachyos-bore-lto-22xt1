@@ -60,6 +60,7 @@ PATCHES_COMMIT="$(lock_value "$LOCK" 'lock["patches_commit"]')"
 [[ "$UPSTREAM_PKGBASE" == "linux-cachyos-bore-lto" ]] || \
     die "tracked upstream variant must be linux-cachyos-bore-lto, got $UPSTREAM_PKGBASE"
 [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]] || SOURCE_DATE_EPOCH=0
+export SOURCE_DATE_EPOCH
 
 # Persistent custom configuration + transform fingerprints.
 CUSTOM_CONFIG_FP="$(sha256_file "$ROOT_DIR/config/custom.config")"
