@@ -1,0 +1,14 @@
+# Local/CI build products and caches
+/work/
+/cache/
+/dist/
+/artifacts/
+/logs/
+*.pkg.tar.zst
+*.pkg.tar.zst.sig
+*.log
+*.rej
+*.orig
+__pycache__/
+*.pyc
+.DS_Store

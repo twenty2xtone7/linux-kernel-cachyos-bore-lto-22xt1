@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Prepare a persistent kernel source tree using the official CachyOS PKGBUILD
+# prepare() logic, then apply our persistent custom config overlay and verify
+# the result.  Run once per fresh build tree; incremental builds skip this.
+#
+# Usage: prepare-source.sh --src-dir DIR --pkgbuild FILE --upstream-config FILE \
+#          --custom-config FILE --patches-dir DIR --fingerprint FP
+set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib.sh
+source "$ROOT_DIR/scripts/lib.sh"
+
+SRC_DIR="" PKGBUILD="" UPSTREAM_CONFIG="" CUSTOM_CONFIG="" PATCHES_DIR="" FINGERPRINT=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --src-dir) SRC_DIR="${2:?}"; shift 2 ;;
+        --pkgbuild) PKGBUILD="${2:?}"; shift 2 ;;
+        --upstream-config) UPSTREAM_CONFIG="${2:?}"; shift 2 ;;
+        --custom-config) CUSTOM_CONFIG="${2:?}"; shift 2 ;;
+        --patches-dir) PATCHES_DIR="${2:?}"; shift 2 ;;
+        --fingerprint) FINGERPRINT="${2:?}"; shift 2 ;;
+        *) die "unknown argument: $1" ;;
+    esac
+done
+
+[[ -d "$SRC_DIR" ]] || die "source dir not found: $SRC_DIR"
+[[ -f "$PKGBUILD" ]] || die "generated PKGBUILD not found: $PKGBUILD"
+[[ -f "$UPSTREAM_CONFIG" ]] || die "upstream config not found: $UPSTREAM_CONFIG"
+[[ -f "$CUSTOM_CONFIG" ]] || die "custom config not found: $CUSTOM_CONFIG"
+[[ -d "$PATCHES_DIR" ]] || die "patches dir not found: $PATCHES_DIR"
+
+# Staging files expected by the official PKGBUILD prepare().
+cp -f "$UPSTREAM_CONFIG" "$SRC_DIR/config"
+staged_patches=()
+shopt -s nullglob
+for p in "$PATCHES_DIR"/*.patch; do
+    cp -f "$p" "$SRC_DIR/$(basename "$p")"
+    staged_patches+=("$(basename "$p")")
+done
+shopt -u nullglob
+[[ ${#staged_patches[@]} -gt 0 ]] || die "no patches staged in $PATCHES_DIR"
+
+# makepkg helper functions used by the PKGBUILD functions; provide minimal
+# versions when sourcing the PKGBUILD outside makepkg.
+error()   { printf 'ERROR: %s\n' "$*" >&2; }
+warning() { printf 'WARNING: %s\n' "$*" >&2; }
+msg2()    { printf '  -> %s\n' "$*"; }
+plain()   { printf '%s\n' "$*"; }
+
+# These variables are normally set by makepkg before source/build/package.
+export srcdir="$SRC_DIR"
+export startdir="$(dirname "$PKGBUILD")"
+export pkgdir="$startdir/pkg"
+mkdir -p "$pkgdir"
+
+# Make sure our build environment is exported for the PKGBUILD top-level.
+export MAKE_JOBS="${MAKE_JOBS:-3}"
+export CUSTOM_KCFLAGS="${CUSTOM_KCFLAGS:-}"
+export LLVM_PARALLEL_LINK_JOBS="${LTO_LINK_JOBS:-1}"
+
+# shellcheck disable=SC1090
+source "$PKGBUILD"
+
+[[ "$pkgbase" == "$PKG_NAME" ]] || die "generated PKGBUILD pkgbase=$pkgbase, expected $PKG_NAME"
+[[ "$_cpusched" == "bore" ]] || die "generated PKGBUILD cpusched=$_cpusched, expected bore"
+[[ "$_use_llvm_lto" != "none" ]] || die "refusing to build without LTO"
+
+cd "$SRC_DIR"
+log "running official CachyOS prepare()"
+prepare
+
+# Apply persistent custom config overlay after upstream selections.
+"$ROOT_DIR/scripts/apply-custom-config.sh" "$CUSTOM_CONFIG" "$SRC_DIR/$_srcname"
+
+log "normalising custom config with olddefconfig/prepare"
+make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" olddefconfig
+make -C "$SRC_DIR/$_srcname" "${BUILD_FLAGS[@]}" prepare
+make -C "$SRC_DIR/$_srcname" -s kernelrelease >"$SRC_DIR/$_srcname/version"
+"$ROOT_DIR/scripts/verify-config.sh" "$SRC_DIR/$_srcname/.config" "$CUSTOM_CONFIG"
+
+# Any rejected hunk is a hard conflict; never continue with a partial patchset.
+if find "$SRC_DIR/$_srcname" -type f -name '*.rej' -print -quit | grep -q .; then
+    find "$SRC_DIR/$_srcname" -type f -name '*.rej' -print >&2 || true
+    die "patch conflicts detected (.rej files); resolve patch set before building"
+fi
+
+release="$(tr -d '\n' <"$SRC_DIR/$_srcname/version")"
+expected_suffix="${KERNEL_SUFFIX:-cachyos-bore-lto-custom}"
+[[ "$release" == *"$expected_suffix"* ]] || die "kernel release '$release' missing custom suffix '$expected_suffix'"
+[[ "$release" == "${pkgver}-${pkgrel}-${expected_suffix}" ]] || \
+    die "unexpected kernel release '$release' (expected ${pkgver}-${pkgrel}-${expected_suffix})"
+
+if [[ -n "$FINGERPRINT" ]]; then
+    printf '%s\n' "$FINGERPRINT" >"$startdir/.prepared"
+fi
+log "prepared $pkgbase kernel release $release"

@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Generate our custom PKGBUILD from the verified upstream CachyOS PKGBUILD.
+
+The official upstream file stays untouched under upstream/.  This transform is
+deliberately narrow and fails loudly if upstream markers disappear, so a
+packaging change cannot silently turn this into a non-LTO or vanilla kernel.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+def die(msg: str) -> None:
+    print(f"[kernel-ci] ERROR: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def replace_exact(text: str, old: str, new: str, count: int = 1) -> str:
+    if text.count(old) < count:
+        die(f"upstream PKGBUILD marker missing (expected {count}): {old!r}")
+    return text.replace(old, new, count)
+
+
+def b2sum_file(path: Path) -> str:
+    p = subprocess.run(["b2sum", str(path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if p.returncode != 0:
+        die(f"b2sum failed for {path}")
+    return p.stdout.decode().split()[0]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--upstream", required=True, type=Path)
+    ap.add_argument("--output", required=True, type=Path)
+    ap.add_argument("--pkg-name", required=True)
+    ap.add_argument("--kernel-suffix", required=True)
+    ap.add_argument("--lto-mode", required=True)
+    ap.add_argument("--processor-opt", required=True)
+    ap.add_argument("--custom-patch", action="append", default=[], type=Path)
+    args = ap.parse_args()
+
+    if args.lto_mode not in ("thin", "full", "thin-dist"):
+        die(f"LTO must be enabled for linux-cachyos-bore-lto-custom; got {args.lto_mode!r}")
+    if args.processor_opt not in ("generic_v1", "generic_v2", "generic_v3", "generic_v4",
+                                  "zen4", "native"):
+        die(f"unsupported PROCESSOR_OPT: {args.processor_opt!r}")
+
+    text = args.upstream.read_text(encoding="utf-8")
+
+    # 1. Force the exact BORE + LTO variant options, independent of upstream
+    # defaults.  The upstream unified PKGBUILD defaults to _use_llvm_lto=none.
+    text, n = re.subn(r'^: "\$\{_cpusched:=.*\}"$', ': "${_cpusched:=bore}"', text, flags=re.M)
+    if n != 1:
+        die(f"could not pin _cpusched (matches={n})")
+    text, n = re.subn(r'^: "\$\{_use_llvm_lto:=.*\}"$', f': "${{_use_llvm_lto:={args.lto_mode}}}"', text, flags=re.M)
+    if n != 1:
+        die(f"could not pin _use_llvm_lto (matches={n})")
+    text, n = re.subn(r'^: "\$\{_use_lto_suffix:=.*\}"$', ': "${_use_lto_suffix:=yes}"', text, flags=re.M)
+    if n != 1:
+        die(f"could not pin _use_lto_suffix (matches={n})")
+    text, n = re.subn(r'^: "\$\{_use_gcc_suffix:=.*\}"$', ': "${_use_gcc_suffix:=no}"', text, flags=re.M)
+    if n != 1:
+        die(f"could not pin _use_gcc_suffix (matches={n})")
+    text, n = re.subn(r'^: "\$\{_processor_opt:=.*\}"$', f': "${{_processor_opt:={args.processor_opt}}}"', text, flags=re.M)
+    if n != 1:
+        die(f"could not pin _processor_opt (matches={n})")
+
+    # 2. Unique package base and kernel uname.  Keep upstream's pkgname array
+    # construction (main + headers) and package functions intact.
+    text = replace_exact(text, 'pkgbase="linux-$_pkgsuffix"', f'pkgbase="{args.pkg_name}"')
+    text = replace_exact(text, '_kernuname="${pkgver}-${_pkgsuffix}"',
+                         f'_kernuname="${{pkgver}}-{args.kernel_suffix}"')
+
+    # 3. Configurable parallel build + custom compiler tuning.  Upstream
+    # hardcodes -j"$(nproc)" in build(); replace every occurrence.
+    jobs_before = text.count('-j"$(nproc)"')
+    if jobs_before == 0:
+        die("upstream PKGBUILD no longer contains -j\"$(nproc)\" build markers")
+    text = text.replace('-j"$(nproc)"', '-j"${MAKE_JOBS:-$(nproc)}"')
+
+    # Inject custom flags after the LTO BUILD_FLAGS block.  This is applied to
+    # the kernel make invocations, including prepare/build and module builds.
+    marker = "\n# WARNING The ZFS module doesn't build with selected RT sched due to licensing issues.\n"
+    if marker not in text:
+        die("upstream PKGBUILD BUILD_FLAGS marker missing")
+    inject = """
+# --- custom CI build settings (appended by scripts/prepare-pkgbuild.py) ---
+: "${MAKE_JOBS:=3}"
+: "${CUSTOM_KCFLAGS:=-mtune=znver1}"
+: "${LLVM_PARALLEL_LINK_JOBS:=1}"
+if [ -n "${CUSTOM_KCFLAGS:-}" ]; then
+    BUILD_FLAGS+=("KCFLAGS=${CUSTOM_KCFLAGS}")
+fi
+if [ -n "${LLVM_PARALLEL_LINK_JOBS:-}" ]; then
+    BUILD_FLAGS+=("LLVM_PARALLEL_LINK_JOBS=${LLVM_PARALLEL_LINK_JOBS}")
+fi
+# --- end custom CI build settings ---
+"""
+    text = text.replace(marker, inject + marker, 1)
+
+    # 4. Custom patches are appended to the source array in sorted order.  The
+    # official prepare() loop applies every *.patch entry with patch -Np1; we
+    # fail on conflicts instead of dropping a patch.
+    custom_lines = ["\n# --- custom patches (managed; do not edit generated file) ---\n"]
+    for patch in sorted(args.custom_patch, key=lambda p: p.name):
+        if not patch.is_file():
+            die(f"custom patch missing: {patch}")
+        base = patch.name
+        if not base.endswith(".patch"):
+            die(f"custom patch must end in .patch: {patch}")
+        # Stage name uses custom-patches/<basename>; prepare-source copies the
+        # file to srcdir/<basename>, which upstream prepare reads as ../<basename>.
+        source_entry = f"custom-patches/{base}"
+        custom_lines.append(f"source+=({source_entry!r})\n")
+        custom_lines.append(f"b2sums+=({b2sum_file(patch)!r})\n")
+    if args.custom_patch:
+        custom_lines.append("# --- end custom patches ---\n")
+        text = text.rstrip() + "\n" + "".join(custom_lines)
+
+    # 5. Basic safety assertions on the generated script.
+    for required in (
+        f'pkgbase="{args.pkg_name}"',
+        f'_kernuname="${{pkgver}}-{args.kernel_suffix}"',
+        ': "${_use_llvm_lto:=' + args.lto_mode + '}"',
+        ': "${_cpusched:=bore}"',
+        "SCHED_BORE",
+        "LTO_CLANG",
+    ):
+        if required not in text:
+            die(f"generated PKGBUILD missing required marker: {required!r}")
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(text, encoding="utf-8")
+    # Syntax check generated PKGBUILD.
+    p = subprocess.run(["bash", "-n", str(args.output)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if p.returncode != 0:
+        sys.stderr.write(p.stderr.decode())
+        die("generated PKGBUILD failed bash -n")
+    print(f"[kernel-ci] generated {args.output} "
+          f"(custom patches={len(args.custom_patch)}, jobs markers={jobs_before})")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,315 @@
+name: linux-cachyos-bore-lto-custom CI
+
+on:
+  schedule:
+    # Daily upstream check (UTC). Build runs only when relevant CachyOS files change.
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: Build even when upstream files are unchanged
+        type: boolean
+        default: false
+      release:
+        description: Publish a GitHub Release for a successful build
+        type: boolean
+        default: true
+      make_jobs:
+        description: Parallel make jobs
+        type: string
+        default: '3'
+      lto_jobs:
+        description: ThinLTO link jobs (keep 1 on low-RAM hosts)
+        type: string
+        default: '1'
+      upstream_ref:
+        description: Optional CachyOS linux-cachyos ref (branch/tag/commit)
+        type: string
+        default: ''
+  push:
+    branches: [main]
+    paths:
+      - 'config/**'
+      - 'patches/custom/**'
+      - 'scripts/**'
+      - '.github/workflows/kernel-ci.yml'
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: kernel-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: Monitor upstream CachyOS BORE LTO
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
+      build: ${{ steps.decide.outputs.build }}
+      pkgver: ${{ steps.sync.outputs.pkgver }}
+      pkgrel: ${{ steps.sync.outputs.pkgrel }}
+      fingerprint: ${{ steps.sync.outputs.fingerprint }}
+      cache_key: ${{ steps.decide.outputs.cache_key }}
+      previous_lock_present: ${{ steps.previous.outputs.present }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Preserve previous lock
+        id: previous
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f upstream/lock.json ]]; then
+            cp upstream/lock.json previous-lock.json
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Ensure sync prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v gpg >/dev/null || (sudo apt-get update && sudo apt-get install -y gnupg)
+          python3 --version
+          git --version
+          gpg --version | head -1
+
+      - name: Synchronize official CachyOS packaging snapshot
+        id: sync
+        shell: bash
+        env:
+          UPSTREAM_REF: ${{ inputs.upstream_ref }}
+        run: |
+          set -euo pipefail
+          chmod +x scripts/*.sh scripts/*.py
+          ./scripts/sync-upstream.sh > sync-output.txt 2>&1
+          cat sync-output.txt
+          changed="$(sed -n 's/^CHANGED=//p' sync-output.txt | tail -1)"
+          fingerprint="$(sed -n 's/^FINGERPRINT=//p' sync-output.txt | tail -1)"
+          pkgver="$(sed -n 's/^PKGVER=//p' sync-output.txt | tail -1)"
+          pkgrel="$(sed -n 's/^PKGREL=//p' sync-output.txt | tail -1)"
+          echo "changed=${changed:-false}" >> "$GITHUB_OUTPUT"
+          echo "fingerprint=${fingerprint}" >> "$GITHUB_OUTPUT"
+          echo "pkgver=${pkgver}" >> "$GITHUB_OUTPUT"
+          echo "pkgrel=${pkgrel}" >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether to build and compute cache key
+        id: decide
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_INPUT: ${{ inputs.force_build }}
+          CHANGED: ${{ steps.sync.outputs.changed }}
+          FINGERPRINT: ${{ steps.sync.outputs.fingerprint }}
+          PKGVER: ${{ steps.sync.outputs.pkgver }}
+          PKGREL: ${{ steps.sync.outputs.pkgrel }}
+        run: |
+          set -euo pipefail
+          force=false
+          if [[ "$EVENT_NAME" == "push" || "$FORCE_INPUT" == "true" ]]; then force=true; fi
+          build=false
+          if [[ "$force" == "true" || "$CHANGED" == "true" ]]; then build=true; fi
+          config_hash="$(
+            {
+              sha256sum config/build.conf config/custom.config \
+                scripts/prepare-pkgbuild.py scripts/prepare-source.sh \
+                scripts/apply-custom-config.sh scripts/verify-config.sh
+              find patches/custom -maxdepth 1 -type f -name '*.patch' -print0 |
+                LC_ALL=C sort -z | xargs -0 -r sha256sum
+            } | sha256sum | awk '{print substr($1,1,16)}'
+          )"
+          cache_key="cachyos-kernel-v1-${PKGVER}-${PKGREL}-${FINGERPRINT:0:16}-${config_hash}"
+          {
+            echo "build=$build"
+            echo "force=$force"
+            echo "cache_key=$cache_key"
+          } >> "$GITHUB_OUTPUT"
+          printf 'changed=%s force=%s build=%s cache_key=%s\n' "$CHANGED" "$force" "$build" "$cache_key"
+
+      - name: Commit synchronized upstream snapshot
+        if: steps.sync.outputs.changed == 'true' && steps.decide.outputs.build == 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add upstream/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(upstream): sync linux-cachyos-bore-lto ${{ steps.sync.outputs.pkgver }}-${{ steps.sync.outputs.pkgrel }} [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Upload upstream snapshot for build job
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-snapshot
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            upstream/
+            previous-lock.json
+            sync-output.txt
+
+  build:
+    name: Build + validate kernel packages
+    needs: monitor
+    if: needs.monitor.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+      options: --privileged
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore synchronized upstream snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: upstream-snapshot
+          path: .
+
+      - name: Restore persistent kernel build cache
+        id: cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: cache/kernel
+          key: ${{ needs.monitor.outputs.cache_key }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ needs.monitor.outputs.cache_key }}-
+
+      - name: Install Arch build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed \
+            base-devel clang llvm lld pahole bc cpio gettext libelf openssl \
+            rust rust-bindgen rust-src tar xxhash xz zlib zstd fakeroot file \
+            git curl gnupg python ca-certificates
+
+      - name: Prepare unprivileged builder and workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          id builder >/dev/null 2>&1 || useradd -m -s /bin/bash builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+          mkdir -p "$GITHUB_WORKSPACE/cache/kernel" "$GITHUB_WORKSPACE/logs" "$GITHUB_WORKSPACE/dist"
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          chmod +x "$GITHUB_WORKSPACE"/scripts/*.sh "$GITHUB_WORKSPACE"/scripts/*.py
+
+      - name: Build, validate and package
+        id: build
+        shell: bash
+        env:
+          MAKE_JOBS: ${{ inputs.make_jobs || '3' }}
+          LTO_LINK_JOBS: ${{ inputs.lto_jobs || '1' }}
+          MAKE_LOAD: ${{ inputs.make_jobs || '3' }}
+        run: |
+          set -euo pipefail
+          # Run makepkg as non-root; HOME must be writable for crate caches.
+          set +e
+          runuser -u builder -- env \
+            HOME=/home/builder \
+            WORK_ROOT="$GITHUB_WORKSPACE/cache/kernel" \
+            DIST_ROOT="$GITHUB_WORKSPACE/dist" \
+            MAKE_JOBS="$MAKE_JOBS" \
+            LTO_LINK_JOBS="$LTO_LINK_JOBS" \
+            MAKE_LOAD="$MAKE_LOAD" \
+            bash -c 'cd "$1" && ./scripts/build.sh --previous-lock previous-lock.json' _ "$GITHUB_WORKSPACE" \
+            > "$GITHUB_WORKSPACE/logs/ci-build.log" 2>&1
+          rc=$?
+          set -e
+          tail -n 200 "$GITHUB_WORKSPACE/logs/ci-build.log" || true
+          if [[ $rc -ne 0 ]]; then
+            echo "build failed with exit code $rc" >&2
+            exit $rc
+          fi
+
+      - name: Collect failure diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x scripts/collect-diagnostics.sh || true
+          ./scripts/collect-diagnostics.sh --out "$GITHUB_WORKSPACE/diagnostics" --work-root "$GITHUB_WORKSPACE/cache/kernel" || true
+
+      - name: Prune old build trees for cache
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          chown -R builder:builder "$GITHUB_WORKSPACE/cache/kernel" 2>/dev/null || true
+          ./scripts/prune-cache.sh --work-root "$GITHUB_WORKSPACE/cache/kernel" --keep 2
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-build-logs
+          retention-days: 30
+          if-no-files-found: ignore
+          path: |
+            logs/
+            diagnostics/
+            dist/
+
+      - name: Save persistent build cache
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: cache/kernel
+          key: ${{ needs.monitor.outputs.cache_key }}-${{ github.run_id }}
+
+  release:
+    name: Publish validated kernel release
+    needs: [monitor, build]
+    if: |
+      github.event_name != 'workflow_dispatch' || inputs.release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download validated packages
+        uses: actions/download-artifact@v4
+        with:
+          name: kernel-build-logs
+          path: downloaded
+
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PKGVER: ${{ needs.monitor.outputs.pkgver }}
+          PKGREL: ${{ needs.monitor.outputs.pkgrel }}
+          FINGERPRINT: ${{ needs.monitor.outputs.fingerprint }}
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+          notes="$(find downloaded -type f -name 'release-notes.md' -print | head -1)"
+          [[ -n "$notes" ]] || { echo "release-notes.md missing from artifact" >&2; exit 1; }
+          pkgs=( $(find downloaded -type f -name '*.pkg.tar.zst' -print) )
+          [[ ${#pkgs[@]} -eq 2 ]] || { echo "expected 2 package files, found ${#pkgs[@]}" >&2; exit 1; }
+          sums="$(find downloaded -type f -name 'SHA256SUMS' -print | head -1)"
+          validation="$(find downloaded -type f -name 'validation.json' -print | head -1)"
+          tag="custom-kernel-${PKGVER}-${PKGREL}-${FINGERPRINT:0:12}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${pkgs[@]}" "$notes" "$sums" "$validation" --clobber
+          else
+            gh release create "$tag" "${pkgs[@]}" "$notes" "$sums" "$validation" \
+              --title "linux-cachyos-bore-lto-custom ${PKGVER}-${PKGREL}" \
+              --notes-file "$notes"
+          fi
