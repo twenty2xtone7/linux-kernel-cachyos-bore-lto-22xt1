@@ -32,8 +32,14 @@ def die(msg: str) -> None:
     sys.exit(1)
 
 
+def strip_dot_slash(name: str) -> str:
+    while name.startswith("./"):
+        name = name[2:]
+    return name
+
+
 def safe_rel(name: str) -> str | None:
-    name = name.lstrip("./")
+    name = strip_dot_slash(name)
     if not name or name.startswith("/") or name == ".." or name.startswith("../"):
         return None
     parts = Path(name).parts
@@ -56,11 +62,11 @@ def tar_source_paths(tarball: Path) -> set[str]:
         members = tf.getmembers()
     if not members:
         die(f"empty source archive: {tarball}")
-    names = [m.name.lstrip("./") for m in members if m.name not in ("", ".", "./")]
+    names = [strip_dot_slash(m.name) for m in members if strip_dot_slash(m.name) not in ("", ".", "/")]
     top = names[0].split("/", 1)[0]
     prefix = top + "/"
     for m in members:
-        name = m.name.lstrip("./")
+        name = strip_dot_slash(m.name)
         if not name.startswith(prefix):
             continue
         rel = safe_rel(name[len(prefix):])

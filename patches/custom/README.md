@@ -8,3 +8,15 @@ Build preparation applies every patch with the official `patch -Np1` path and
 aborts if any hunk fails or leaves a `.rej` file. Patches are never skipped or
 silently dropped. Keep each patch small and document its purpose in the commit
 message; config-only changes belong in `config/custom.config`.
+
+## Active patches
+
+| File | Source | Purpose |
+|---|---|---|
+| `0001-le9uo-1.15-linux7.4.patch` | `firelzrd/le9uo` @ `82c8554`, v1.15 base | Working-set protection under memory pressure (MGLRU + classic LRU). Ported to Linux 7.4: MGLRU `get_type_to_scan()` now takes `scan_control`, preserves proactive `SWAPPINESS_ANON_ONLY`, and `shrink_one()` hook adapted. |
+| `0002-le9uo-on-by-default.patch` | `firelzrd/le9uo`, 0002 | Enables `vm.workingset_protection=1` by default. Disable at runtime with `sysctl vm.workingset_protection=0`. |
+| `0003-reflex-v0.4.0-linux7.4.patch` | `firelzrd/reflex` @ `f0a6678`, v0.4.0 7.3-rc1 patch | `reflex` CPUFreq governor (schedutil + fast rise path). Applies cleanly to 7.4; added `CPU_FREQ_DEFAULT_GOV_REFLEX` choice so it is built-in and selected as the default governor. Requires amd_pstate/intel_pstate passive or guided mode to actually drive frequency. |
+| `0004-poc-selector-v3.0.2-linux7.4.patch` | `firelzrd/poc-selector` @ `e8c1e88`, v3.0.2 7.4-rc7 patch | Bitmap-based O(1) idle CPU selector in CFS wakeup path. Default `CONFIG_SCHED_POC_SELECTOR=y`; runtime toggle `kernel.sched_poc_selector`. |
+
+Re-verify custom patches whenever upstream CachyOS kernel source is updated; a
+failed hunk must stop preparation and be re-ported, never skipped.
