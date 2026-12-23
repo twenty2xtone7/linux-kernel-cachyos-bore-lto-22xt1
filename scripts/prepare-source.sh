@@ -66,6 +66,8 @@ export CUSTOM_KCFLAGS="${CUSTOM_KCFLAGS:-}"
 export LLVM_PARALLEL_LINK_JOBS="${LTO_LINK_JOBS:-1}"
 
 # shellcheck disable=SC1090
+# Upstream PKGBUILD references XDG_DATA_HOME with nounset enabled.
+export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 source "$PKGBUILD"
 
 [[ "$pkgbase" == "$PKG_NAME" ]] || die "generated PKGBUILD pkgbase=$pkgbase, expected $PKG_NAME"
