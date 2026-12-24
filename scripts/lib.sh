@@ -22,8 +22,8 @@ load_config() {
         source "$profile"
     fi
 
-    : "${PKG_NAME:=linux-cachyos-bore-lto-custom}"
-    : "${KERNEL_SUFFIX:=cachyos-bore-lto-custom}"
+    : "${PKG_NAME:=linux-cachyos-bolt-22xt1}"
+    : "${KERNEL_SUFFIX:=cachyos-bolt-22xt1}"
     : "${UPSTREAM_REPO:=CachyOS/linux-cachyos}"
     : "${UPSTREAM_BRANCH:=master}"
     : "${UPSTREAM_DIR:=linux-cachyos-bore}"
@@ -44,10 +44,12 @@ load_config() {
     # This repository builds ONLY the BORE + Clang LTO kernel.  Refuse profiles
     # that silently turn it into a non-LTO or non-BORE kernel.
     [[ "$UPSTREAM_VARIANT" == "bore" ]] || die "only the BORE scheduler is supported (UPSTREAM_VARIANT=$UPSTREAM_VARIANT)"
-    [[ "$LTO_MODE" != "none" ]] || die "LTO must stay enabled for linux-cachyos-bore-lto-custom"
+    [[ "$LTO_MODE" != "none" ]] || die "LTO must stay enabled for linux-cachyos-bolt-22xt1"
     [[ "$LTO_SUFFIX" == "yes" ]] || die "LTO package suffix must stay enabled"
-    [[ "$PKG_NAME" == *bore-lto* ]] || die "PKG_NAME must identify the BORE+LTO variant: $PKG_NAME"
-    [[ "$KERNEL_SUFFIX" == *bore-lto* ]] || die "KERNEL_SUFFIX must identify the BORE+LTO variant: $KERNEL_SUFFIX"
+    [[ "$PKG_NAME" == *bolt* || "$PKG_NAME" == *bore-lto* ]] || \
+        die "PKG_NAME must identify the BOLT/BORE+LTO variant: $PKG_NAME"
+    [[ "$KERNEL_SUFFIX" == *bolt* || "$KERNEL_SUFFIX" == *bore-lto* ]] || \
+        die "KERNEL_SUFFIX must identify the BOLT/BORE+LTO variant: $KERNEL_SUFFIX"
 
     # Keep paths stable even when scripts are invoked from another cwd.
     if [[ "$WORK_ROOT" != /* ]]; then WORK_ROOT="$ROOT_DIR/$WORK_ROOT"; fi

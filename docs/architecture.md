@@ -54,12 +54,12 @@ On every build:
 
 ## Kernel identity
 
-- `pkgbase`: `linux-cachyos-bore-lto-custom`
-- headers: `linux-cachyos-bore-lto-custom-headers`
+- `pkgbase`: `linux-cachyos-bolt-22xt1`
+- headers: `linux-cachyos-bolt-22xt1-headers`
 - `pkgver-pkgrel`: tracked from upstream (currently `7.4.0-1`; package pkgrel is
   upstream pkgrel, unique package base avoids colliding with official updates)
-- kernel release: `<pkgver>-<pkgrel>-cachyos-bore-lto-custom`
-  (e.g. `7.4.0-1-cachyos-bore-lto-custom`)
+- kernel release: `<pkgver>-<pkgrel>-cachyos-bolt-22xt1`
+  (e.g. `7.4.0-1-cachyos-bolt-22xt1`)
 - `pkgbase` file inside `/usr/lib/modules/<release>/` contains the custom pkgbase
   so mkinitcpio/initramfs integration works independently of the official kernel.
 

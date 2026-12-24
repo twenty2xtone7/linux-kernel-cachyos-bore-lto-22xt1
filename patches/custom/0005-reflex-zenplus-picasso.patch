@@ -1,0 +1,245 @@
+--- a/drivers/cpufreq/cpufreq_reflex.c
++++ b/drivers/cpufreq/cpufreq_reflex.c
+@@ -60,6 +60,9 @@
+ #include <uapi/linux/sched/types.h>
+ 
+ #include <asm/topology.h>
++#ifdef CONFIG_X86
++#include <asm/processor.h>
++#endif
+ 
+ #include "cpufreq_reflex_compat.h"
+ 
+@@ -83,6 +86,19 @@
+ #define RFX_LATENCY_WEIGHT_DEF	1000
+ #define RFX_LATENCY_WEIGHT_LIM	100000
+ 
++/*
++ * Measured-demand workload classes.  They use only signals already present in
++ * the governor: PELT/running time, censored (fully busy) samples, idle time and
++ * the I/O-wait boost.  No workload is inferred from task names or heuristics
++ * outside the scheduler.
++ */
++enum rfx_workload {
++	RFX_WORK_IDLE,
++	RFX_WORK_BURST,
++	RFX_WORK_INTERACTIVE,
++	RFX_WORK_SUSTAINED,
++};
++
+ struct rfx_tunables {
+ 	struct gov_attr_set	attr_set;
+ 	unsigned int		rate_limit_us;
+@@ -106,6 +122,7 @@
+ 	/* Speed floors, kHz: s*(p * lambda) at p = k / (RFX_FLOOR_N - 1) */
+ 	unsigned int		floor[RFX_FLOOR_N];
+ 	unsigned int		cppc_crit_khz;	/* 0 when unknown */
++	bool			zen_plus;	/* AMD family 17h Zen/Zen+ */
+ #ifdef CONFIG_ENERGY_MODEL
+ 	struct em_perf_domain	*em_pd;
+ 	struct em_perf_table	*em_table;	/* the table floor[] came from */
+@@ -144,9 +161,14 @@
+ 	unsigned long		H;		/* envelope of measured demand */
+ 	unsigned int		N;		/* running time seen lately, us */
+ 	bool			censored;	/* last interval had no idle */
++
++	/* Predictive/trend state, all per-CPU and touched on this CPU only. */
++	unsigned long		prev_D;		/* previous closed-interval demand */
++	unsigned long		trend;		/* EMA of positive demand deltas */
++	enum rfx_workload	workload;	/* measured workload class */
+ };
+ 
+-static DEFINE_PER_CPU(struct rfx_cpu, rfx_cpu);
++static DEFINE_PER_CPU_ALIGNED(struct rfx_cpu, rfx_cpu);
+ 
+ /************************ Governor internals ***********************/
+ 
+@@ -403,7 +425,10 @@
+ static void rfx_sample(struct rfx_cpu *rfx_c, u64 time)
+ {
+ 	struct rfx_policy *rfx_pol = rfx_c->rfx_policy;
+-	u64 idle, wall, dw, di;
++	u64 idle, wall, dw, di, decay_ns;
++	unsigned long D, predicted, rise, decayed_H;
++	unsigned int alpha = rfx_pol->alpha_us;
++	bool sustained, burst;
+ 
+ 	if (rfx_c->cpu != smp_processor_id() ||
+ 	    (s64)(time - rfx_c->last_sample) < rfx_pol->sample_delay_ns)
+@@ -417,12 +442,37 @@
+ 	di = idle > rfx_c->last_idle ? min(idle - rfx_c->last_idle, dw) : 0;
+ 
+ 	/* D = busy * freq_scale * capacity, in PELT's units */
+-	rfx_c->H = max_t(unsigned long,
+-			 div64_u64((dw - di) *
+-				   arch_scale_freq_capacity(rfx_c->cpu) *
+-				   arch_scale_cpu_capacity(rfx_c->cpu),
+-				   dw << SCHED_CAPACITY_SHIFT),
+-			 cpufreq_pelt_decay(rfx_c->H, dw * NSEC_PER_USEC));
++	D = div64_u64((dw - di) *
++		      arch_scale_freq_capacity(rfx_c->cpu) *
++		      arch_scale_cpu_capacity(rfx_c->cpu),
++		      dw << SCHED_CAPACITY_SHIFT);
++
++	/*
++	 * Positive-demand trend: only rising demand is remembered.  On Zen+
++	 * the extra headroom is stronger (half the EMA) because the measured
++	 * envelope responds a little later than a wakeup on 4C/8T Picasso;
++	 * other CPUs keep a conservative quarter of the EMA.
++	 */
++	rise = D > rfx_c->prev_D ? D - rfx_c->prev_D : 0;
++	rfx_c->trend = rfx_c->trend - (rfx_c->trend >> 2) + (rise >> 2);
++	predicted = D + (rfx_c->trend >> (rfx_pol->zen_plus ? 1 : 2));
++	rfx_c->prev_D = D;
++
++	/*
++	 * Asymmetric envelope: sustained work (or a censored, fully busy
++	 * interval) holds its frequency longer to avoid oscillation; a short
++	 * burst that ended with mostly idle time decays faster.
++	 */
++	sustained = rfx_c->censored || rfx_c->N > (alpha << 3);
++	burst = !rfx_c->censored && di > (dw >> 1) &&
++		rfx_c->N < (alpha << 2);
++	decay_ns = dw * NSEC_PER_USEC;
++	if (sustained && D < rfx_c->H)
++		decay_ns = max_t(u64, TICK_NSEC / 2, decay_ns >> 1);
++	else if (burst)
++		decay_ns = min_t(u64, decay_ns << 1, 4 * TICK_NSEC);
++	decayed_H = cpufreq_pelt_decay(rfx_c->H, decay_ns);
++	rfx_c->H = max_t(unsigned long, predicted, decayed_H);
+ 
+ 	/*
+ 	 * N gains the running time and decays like PELT; the running is
+@@ -432,6 +482,18 @@
+ 		   cpufreq_pelt_decay(dw - di, di * NSEC_PER_USEC);
+ 	rfx_c->censored = !di;
+ 
++	/* Lightweight measured-workload classification. */
++	if (!rfx_c->censored && !D)
++		rfx_c->workload = RFX_WORK_IDLE;
++	else if (rfx_c->iowait_boost)
++		rfx_c->workload = RFX_WORK_INTERACTIVE;
++	else if (rfx_c->censored || rfx_c->N > (alpha << 3))
++		rfx_c->workload = RFX_WORK_SUSTAINED;
++	else if (rfx_c->N < (alpha << 2) && di > (dw >> 1))
++		rfx_c->workload = RFX_WORK_BURST;
++	else
++		rfx_c->workload = RFX_WORK_INTERACTIVE;
++
+ 	rfx_c->last_sample = time;
+ 	rfx_c->last_wall = wall;
+ 	rfx_c->last_idle = idle;
+@@ -448,8 +510,50 @@
+ 	return rfx_c->cpu == smp_processor_id() || !idle_cpu(rfx_c->cpu);
+ }
+ 
++/*
++ * Zen+ has 4 cores / 8 threads: two hardware threads share one physical core.
++ * A busy sibling raises the demand on the shared execution resources, but only
++ * while the sibling is actually running; this reads no remote telemetry, only
++ * the measured envelope the sibling's own callback already maintains.
++ */
++static unsigned long rfx_smt_util(struct rfx_cpu *rfx_c, unsigned long util,
++				  unsigned long max_cap)
++{
++#ifdef CONFIG_SMP
++	const struct cpumask *smt = cpu_smt_mask(rfx_c->cpu);
++	unsigned int cpu;
++	unsigned long sib_H = 0;
++	bool sibling_busy = false;
++
++	if (!rfx_c->rfx_policy->zen_plus || cpumask_weight(smt) < 2)
++		return util;
++
++	for_each_cpu(cpu, smt) {
++		struct rfx_cpu *sib;
++
++		if (cpu == rfx_c->cpu)
++			continue;
++		sib = &per_cpu(rfx_cpu, cpu);
++		if (rfx_active(sib)) {
++			sib_H = max(sib_H, READ_ONCE(sib->H));
++			sibling_busy = true;
++		}
++	}
++	if (sibling_busy) {
++		unsigned long sib_util = min(map_util_perf(sib_H), max_cap);
++
++		util = max(util, sib_util);
++		if (util > (max_cap >> 1))
++			util = min_t(unsigned long, max_cap,
++				     util + (max_cap >> 4));
++	}
++#endif
++	return util;
++}
++
+ /* PELT's prediction and the measured envelope, both with headroom. */
+-static unsigned long rfx_util(struct rfx_cpu *rfx_c, unsigned long boost)
++static unsigned long rfx_util(struct rfx_cpu *rfx_c, unsigned long boost,
++			      unsigned long max_cap)
+ {
+ 	unsigned long util;
+ 
+@@ -459,6 +563,13 @@
+ 	if (rfx_active(rfx_c))
+ 		util = max(util, min(map_util_perf(rfx_c->H), rfx_c->bw_max));
+ 
++	if (rfx_c->rfx_policy->zen_plus) {
++		util = rfx_smt_util(rfx_c, util, max_cap);
++		if (rfx_c->workload == RFX_WORK_BURST && rfx_c->trend)
++			util = min_t(unsigned long, max_cap,
++				     util + (util >> 4));
++	}
++
+ 	return util;
+ }
+ 
+@@ -598,7 +709,7 @@
+ 		rfx_speed_floors(rfx_pol);
+ 
+ 	boost = rfx_iowait_apply(rfx_c, time, max_cap);
+-	util = rfx_util(rfx_c, boost);
++	util = rfx_util(rfx_c, boost, max_cap);
+ 	next_f = rfx_get_next_freq(rfx_pol, util, max_cap,
+ 				   rfx_floor(rfx_c, max_cap));
+ 
+@@ -650,7 +761,7 @@
+ 		rfx_speed_floors(rfx_pol);
+ 
+ 	boost = rfx_iowait_apply(rfx_c, time, max_cap);
+-	util = rfx_util(rfx_c, boost);
++	util = rfx_util(rfx_c, boost, max_cap);
+ 	util = max(util, rfx_floor_util(rfx_c, max_cap));
+ 
+ 	rfx_adjust_perf(rfx_pol->policy, rfx_c->bw_min, util, rfx_c->bw_max,
+@@ -675,7 +786,7 @@
+ 		unsigned long j_boost;
+ 
+ 		j_boost = rfx_iowait_apply(j_rfx_c, time, max_cap);
+-		util = max(util, rfx_util(j_rfx_c, j_boost));
++		util = max(util, rfx_util(j_rfx_c, j_boost, max_cap));
+ 		floor = max(floor, rfx_floor(j_rfx_c, max_cap));
+ 	}
+ 
+@@ -962,6 +1073,20 @@
+ #endif
+ 	rfx_read_cppc(rfx_pol);
+ 
++#ifdef CONFIG_X86
++	/*
++	 * Zen+ (Picasso 0x18, Pinnacle Ridge 0x08): family 17h models with
++	 * the Zen+ cache/prefetch and boost behaviour.  This only gates the
++	 * predictive/SMT refinements; all hardware signals still come from
++	 * the governor's own scheduler hooks and cpufreq policy.
++	 */
++	if (boot_cpu_data.x86_vendor == X86_VENDOR_AMD &&
++	    boot_cpu_data.x86 == 0x17 &&
++	    (boot_cpu_data.x86_model == 0x08 ||
++	     boot_cpu_data.x86_model == 0x18))
++		rfx_pol->zen_plus = true;
++#endif
++
+ 	ret = rfx_kthread_create(rfx_pol);
+ 	if (ret)
+ 		goto free_rfx_pol;

@@ -148,7 +148,7 @@ if find -L "$SRC_DIR/$_srcname" -type f -name '*.rej' -print -quit | grep -q .; 
 fi
 
 release="$(tr -d '\n' <"$SRC_DIR/$_srcname/version")"
-expected_suffix="${KERNEL_SUFFIX:-cachyos-bore-lto-custom}"
+expected_suffix="${KERNEL_SUFFIX:-cachyos-bolt-22xt1}"
 [[ "$release" == *"$expected_suffix"* ]] || die "kernel release '$release' missing custom suffix '$expected_suffix'"
 [[ "$release" == "${pkgver}-${pkgrel}-${expected_suffix}" ]] || \
     die "unexpected kernel release '$release' (expected ${pkgver}-${pkgrel}-${expected_suffix})"

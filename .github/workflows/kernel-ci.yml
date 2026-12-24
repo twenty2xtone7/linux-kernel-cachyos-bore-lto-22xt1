@@ -1,4 +1,4 @@
-name: linux-cachyos-bore-lto-custom CI
+name: linux-cachyos-bolt-22xt1 CI
 
 on:
   schedule:
@@ -259,7 +259,7 @@ jobs:
           )"
           pkgbase="$(cat "/usr/lib/modules/$release/pkgbase")"
           test -s "/usr/lib/modules/$release/vmlinuz"
-          test "$pkgbase" = "linux-cachyos-bore-lto-custom"
+          test "$pkgbase" = "linux-cachyos-bolt-22xt1"
           pacman -Q "$pkgbase"
           if compgen -G "/boot/initramfs-${pkgbase}*.img" >/dev/null; then
             ls -lh /boot/initramfs-${pkgbase}*.img
@@ -337,6 +337,6 @@ jobs:
             gh release upload "$tag" "${pkgs[@]}" "$notes" "$sums" "$validation" --clobber
           else
             gh release create "$tag" "${pkgs[@]}" "$notes" "$sums" "$validation" \
-              --title "linux-cachyos-bore-lto-custom ${PKGVER}-${PKGREL}" \
+              --title "linux-cachyos-bolt-22xt1 ${PKGVER}-${PKGREL}" \
               --notes-file "$notes"
           fi

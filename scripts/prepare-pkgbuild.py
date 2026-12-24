@@ -46,7 +46,7 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.lto_mode not in ("thin", "full", "thin-dist"):
-        die(f"LTO must be enabled for linux-cachyos-bore-lto-custom; got {args.lto_mode!r}")
+        die(f"LTO must be enabled for linux-cachyos-bolt-22xt1; got {args.lto_mode!r}")
     if args.processor_opt not in ("generic_v1", "generic_v2", "generic_v3", "generic_v4",
                                   "zen4", "native"):
         die(f"unsupported PROCESSOR_OPT: {args.processor_opt!r}")

@@ -45,7 +45,8 @@ Environment / flags:
 Build output directory: `dist/<pkgver>-<pkgrel>-<buildkey>/`; `dist/latest`
 symlink points to newest validated build. Previous builds are never deleted.
 Local build logs live in `<work>/builds/<...>/logs/` and are copied into the
-published directory (`build.log`).
+published directory (`build.log`). While a build runs, `./scripts/build-progress.sh`
+prints the current phase and BTF module count, e.g. `BTF=3040 of ~6625 (45.9%)`.
 
 ## Install locally
 
@@ -60,12 +61,12 @@ Installer guarantees:
 - reruns `validate-packages.sh` and `sha256sum -c SHA256SUMS` before
   `pacman -U`;
 - never invokes `pacman -R`/`-U` on official kernels;
-- backs up previous custom `/usr/lib/modules/*cachyos-bore-lto-custom*`,
+- backs up previous custom `/usr/lib/modules/*cachyos-bolt-22xt1*`,
   `/boot` files with that suffix and cached custom packages to
   `/var/lib/cachyos-kernel-ci/backups/<timestamp>-<version>/`;
 - runs `mkinitcpio -P`; on systemd-boot/UKI hosts it writes a UKI preset
-  `/etc/mkinitcpio.d/linux-cachyos-bore-lto-custom.preset` and generates
-  `/boot/EFI/Linux/arch-linux-cachyos-bore-lto-custom.efi` so the kernel appears
+  `/etc/mkinitcpio.d/linux-cachyos-bolt-22xt1.preset` and generates
+  `/boot/EFI/Linux/arch-linux-cachyos-bolt-22xt1.efi` so the kernel appears
   in the systemd-boot menu; runs `grub-mkconfig -o /boot/grub/grub.cfg` only
   when GRUB config exists, preserving entries for official fallback kernels;
 - prints reboot/rollback instructions. No automatic bootloader default change

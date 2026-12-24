@@ -63,7 +63,7 @@ lock sha256. Do not use `--skipinteg` or unverified downloads.
 `validate-packages.sh` names the failed check. Common causes:
 
 - wrong release suffix: generated PKGBUILD must have
-  `_kernuname="${pkgver}-cachyos-bore-lto-custom"` and
+  `_kernuname="${pkgver}-cachyos-bolt-22xt1"` and
   `localversion.20-pkgname` from `pkgbase`; run `--dry-run` and inspect
   `scripts/prepare-pkgbuild.py` output;
 - config drift: `config/custom.config` entry not present in embedded `.config`;

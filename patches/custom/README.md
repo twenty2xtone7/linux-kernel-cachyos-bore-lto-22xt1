@@ -17,6 +17,7 @@ message; config-only changes belong in `config/custom.config`.
 | `0002-le9uo-on-by-default.patch` | `firelzrd/le9uo`, 0002 | Enables `vm.workingset_protection=1` by default. Disable at runtime with `sysctl vm.workingset_protection=0`. |
 | `0003-reflex-v0.4.0-linux7.4.patch` | `firelzrd/reflex` @ `f0a6678`, v0.4.0 7.3-rc1 patch | `reflex` CPUFreq governor (schedutil + fast rise path). Applies cleanly to 7.4; added `CPU_FREQ_DEFAULT_GOV_REFLEX` choice so it is built-in and selected as the default governor. Requires amd_pstate/intel_pstate passive or guided mode to actually drive frequency. |
 | `0004-poc-selector-v3.0.2-linux7.4.patch` | `firelzrd/poc-selector` @ `e8c1e88`, v3.0.2 7.4-rc7 patch | Bitmap-based O(1) idle CPU selector in CFS wakeup path. Default `CONFIG_SCHED_POC_SELECTOR=y`; runtime toggle `kernel.sched_poc_selector`. |
+| `0005-reflex-zenplus-picasso.patch` | local `22xt1` work on Reflex v0.4.0 | Zen+ (family 17h models 0x08/0x18, 4C/8T) tuning: positive-demand trend prediction, asymmetric sustained/burst decay, measured workload classes, SMT-sibling demand sharing, per-CPU cacheline alignment. Governor name, sysfs ABI, and inputs remain upstream Reflex. |
 
 Re-verify custom patches whenever upstream CachyOS kernel source is updated; a
 failed hunk must stop preparation and be re-ported, never skipped.

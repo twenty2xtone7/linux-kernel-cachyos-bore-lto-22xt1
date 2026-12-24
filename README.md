@@ -1,12 +1,12 @@
-# linux-cachyos-bore-lto-custom
+# linux-cachyos-bolt-22xt1
 
 Automated CI/CD for a custom **CachyOS BORE + Clang ThinLTO** kernel on Arch Linux.
 
 - Target: generic x86-64-v3 kernel with Zen+ (`znver1`) compiler tuning.
 - Source: official `CachyOS/linux-cachyos` `linux-cachyos-bore` with
   `_use_llvm_lto=thin` + `_use_lto_suffix=yes` (`linux-cachyos-bore-lto`).
-- Packages: `linux-cachyos-bore-lto-custom` + `-headers`.
-- Kernel release: `7.4.0-1-cachyos-bore-lto-custom`.
+- Packages: `linux-cachyos-bolt-22xt1` + `-headers`.
+- Kernel release: `7.4.0-1-cachyos-bolt-22xt1`.
 - Official Arch/CachyOS kernels are never replaced or removed.
 
 ## Layout
@@ -26,6 +26,7 @@ Automated CI/CD for a custom **CachyOS BORE + Clang ThinLTO** kernel on Arch Lin
 ./scripts/update-local.sh    # sync latest CachyOS → incremental build → install
 ./scripts/update-local.sh --no-install   # build/validate/package only
 ./scripts/self-test.sh       # fast checks; no kernel build
+./scripts/build-progress.sh  # live phase + BTF module progress from build log
 ./scripts/build.sh --dry-run # inspect plan; no kernel build
 ./scripts/build.sh           # build current snapshot only
 sudo ./scripts/rollback-local.sh

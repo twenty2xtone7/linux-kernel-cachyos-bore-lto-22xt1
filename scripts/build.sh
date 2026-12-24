@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build, validate and publish linux-cachyos-bore-lto-custom.
+# Build, validate and publish linux-cachyos-bolt-22xt1.
 # Same script is used by local builds and GitHub Actions.
 #
 # Incremental model: one persistent kernel tree under $WORK_ROOT/incremental.
