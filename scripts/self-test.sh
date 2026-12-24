@@ -202,7 +202,9 @@ python3 - "$ROOT_DIR/.github/workflows/kernel-ci.yml" <<'PY'
 import sys
 text = open(sys.argv[1]).read()
 for needle in ("jobs:", "monitor:", "build:", "release:", "actions/cache/restore@v4",
-               "actions/upload-artifact@v4", "workflow_dispatch:", "schedule:"):
+               "actions/upload-artifact@v4", "workflow_dispatch:", "schedule:",
+               "install_kernel:", "Install built kernel in CI container",
+               "install-local.sh --version"):
     assert needle in text, needle
 try:
     import yaml

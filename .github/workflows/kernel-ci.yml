@@ -14,6 +14,10 @@ on:
         description: Publish a GitHub Release for a successful build
         type: boolean
         default: true
+      install_kernel:
+        description: Install built packages in the CI container and verify kernel install
+        type: boolean
+        default: false
       make_jobs:
         description: Parallel make jobs
         type: string
@@ -201,7 +205,7 @@ jobs:
           pacman -S --noconfirm --needed \
             base-devel clang llvm lld pahole bc cpio gettext libelf openssl \
             rust rust-bindgen rust-src tar xxhash xz zlib zstd fakeroot file \
-            git curl gnupg python ca-certificates
+            git curl gnupg python ca-certificates kmod mkinitcpio
 
       - name: Prepare unprivileged builder and workspace
         shell: bash
@@ -240,6 +244,25 @@ jobs:
           if [[ $rc -ne 0 ]]; then
             echo "build failed with exit code $rc" >&2
             exit $rc
+          fi
+
+      - name: Install built kernel in CI container
+        if: github.event_name == 'workflow_dispatch' && inputs.install_kernel == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/install-local.sh --version "$GITHUB_WORKSPACE/dist/latest"
+          release="$(python3 - "$GITHUB_WORKSPACE/dist/latest/validation.json" <<'PY'
+          import json, sys
+          print(json.load(open(sys.argv[1]))["kernel_release"])
+          PY
+          )"
+          pkgbase="$(cat "/usr/lib/modules/$release/pkgbase")"
+          test -s "/usr/lib/modules/$release/vmlinuz"
+          test "$pkgbase" = "linux-cachyos-bore-lto-custom"
+          pacman -Q "$pkgbase"
+          if compgen -G "/boot/initramfs-${pkgbase}*.img" >/dev/null; then
+            ls -lh /boot/initramfs-${pkgbase}*.img
           fi
 
       - name: Collect failure diagnostics

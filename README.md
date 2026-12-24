@@ -43,7 +43,10 @@ Defaults: `MAKE_JOBS=3`, `LTO_LINK_JOBS=1`, `MAKE_LOAD=3`; override with
 
 Workflow checks upstream daily, builds only when relevant files change, uses
 the same `scripts/build.sh`, validates before publish, and creates a GitHub
-Release only after successful validation. The Actions cache uses a stable
+Release only after successful validation. Manual dispatch supports
+`install_kernel=true`, which runs `scripts/install-local.sh` inside the CI
+Arch container to verify installation/initramfs (ephemeral; doesn't touch your
+local machine). The Actions cache uses a stable
 incremental key (not tied to the upstream version), so a new CachyOS release
 restores the earlier build tree and rebuilds incrementally; cache state is
 validated and falls back cleanly if incompatible.

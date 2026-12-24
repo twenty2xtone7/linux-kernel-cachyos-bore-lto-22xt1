@@ -108,8 +108,15 @@ mismatch deletes only that build tree and performs a clean build. Cache keys
 include version + upstream fingerprint + config/transform hash; cache save is
 skipped on failure.
 
-Manual dispatch inputs: `force_build`, `release`, `make_jobs`, `lto_jobs`,
-`upstream_ref` (optional branch/tag/commit).
+Manual dispatch inputs: `force_build`, `release`, `install_kernel`, `make_jobs`,
+`lto_jobs`, `upstream_ref` (optional branch/tag/commit).
+
+`install_kernel=true` runs `scripts/install-local.sh` inside the CI build
+container after validation, installing the package set with `pacman -U`,
+running `mkinitcpio -P`, and verifying `/usr/lib/modules/<release>/vmlinuz` and
+`pkgbase`. It validates the installer end to end in CI; GitHub-hosted runners
+are ephemeral, so it does not install on your local machine — download the
+release artifact and run `sudo ./scripts/install-local.sh --version <dir>` there.
 
 ## Custom config changes
 
