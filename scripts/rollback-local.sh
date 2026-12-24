@@ -49,6 +49,9 @@ fi
 if [[ -d "$BACKUP/boot" ]]; then
     cp -a "$BACKUP/boot/." /boot/ 2>/dev/null || true
 fi
+if [[ -f "$BACKUP/$(basename "$PKG_NAME").preset" ]]; then
+    cp -a "$BACKUP/$(basename "$PKG_NAME").preset" "/etc/mkinitcpio.d/$PKG_NAME.preset"
+fi
 mkinitcpio -P
 if command -v grub-mkconfig >/dev/null 2>&1 && [[ -f /boot/grub/grub.cfg ]]; then
     grub-mkconfig -o /boot/grub/grub.cfg

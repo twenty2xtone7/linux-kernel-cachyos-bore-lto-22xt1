@@ -63,8 +63,11 @@ Installer guarantees:
 - backs up previous custom `/usr/lib/modules/*cachyos-bore-lto-custom*`,
   `/boot` files with that suffix and cached custom packages to
   `/var/lib/cachyos-kernel-ci/backups/<timestamp>-<version>/`;
-- runs `mkinitcpio -P`; runs `grub-mkconfig -o /boot/grub/grub.cfg` only when
-  GRUB config exists, preserving entries for official fallback kernels;
+- runs `mkinitcpio -P`; on systemd-boot/UKI hosts it writes a UKI preset
+  `/etc/mkinitcpio.d/linux-cachyos-bore-lto-custom.preset` and generates
+  `/boot/EFI/Linux/arch-linux-cachyos-bore-lto-custom.efi` so the kernel appears
+  in the systemd-boot menu; runs `grub-mkconfig -o /boot/grub/grub.cfg` only
+  when GRUB config exists, preserving entries for official fallback kernels;
 - prints reboot/rollback instructions. No automatic bootloader default change
   is made; select the new entry at boot or via your bootloader tool.
 
