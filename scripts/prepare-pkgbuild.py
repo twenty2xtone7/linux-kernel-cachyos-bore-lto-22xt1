@@ -45,6 +45,8 @@ def main() -> None:
     ap.add_argument("--localmodcfg", choices=("yes", "no"), default="no")
     ap.add_argument("--use-ccache", choices=("yes", "no"), default="no")
     ap.add_argument("--custom-patch", action="append", default=[], type=Path)
+    ap.add_argument("--custom-config", type=Path,
+                    default=Path(__file__).resolve().parent.parent / "config/custom.config")
     args = ap.parse_args()
 
     if args.lto_mode not in ("thin", "full", "thin-dist"):
@@ -78,6 +80,31 @@ def main() -> None:
     # snapshot of lsmod otherwise.
     text = replace_exact(text, ': "${_localmodcfg:=no}"',
                          f': "${{_localmodcfg:={args.localmodcfg}}}"')
+
+    # BTF is off when DEBUG_INFO_NONE is pinned and no overlay enables debug/BTF.
+    # pahole is then unused, and an older distro pahole must not fail makepkg's
+    # versioned makedepends check (extra/pahole may lag CachyOS).
+    def btf_disabled() -> bool:
+        files = [args.custom_config, args.custom_config.parent / "overrides.config"]
+        custom = args.custom_config
+        if not custom.is_file():
+            return False
+        if not any(l.strip() == "CONFIG_DEBUG_INFO_NONE=y" for l in custom.read_text().splitlines()):
+            return False
+        for f in files:
+            if not f.is_file():
+                continue
+            for l in f.read_text().splitlines():
+                if re.match(r"^CONFIG_DEBUG_INFO(_BTF|_BTF_MODULES)?=y$|^CONFIG_DEBUG_INFO_BTF(_MODULES)?=y$", l.strip()):
+                    return False
+        return True
+
+    if btf_disabled():
+        text = replace_exact(
+            text,
+            "    makedepends+=(clang llvm lld 'pahole>=1:1.32-2')",
+            "    makedepends+=(clang llvm lld)",
+        )
 
     # Optional ccache wrapper for clang.  Keep the rest of BUILD_FLAGS intact
     # so ThinLTO, lld and LLVM_IAS behavior stay unchanged.
