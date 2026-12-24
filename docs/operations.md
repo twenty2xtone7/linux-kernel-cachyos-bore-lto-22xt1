@@ -1,5 +1,17 @@
 # Operations
 
+## All-in-one TUI
+
+`./scripts/kernel-tui.py` is a single-file curses TUI (stdlib only) wrapping the
+repo workflow: live status/progress, background incremental build (with optional
+upstream sync), interactive menuconfig/nconfig/xconfig, dependency check,
+dry-run, validate latest packages, install/install dry-run, rollback list/restore,
+session build settings (jobs/load/LTO jobs/ccache/localmodconfig), self-test,
+cache pruning, log viewer, and config editing (`$EDITOR`). Builds start in a
+detached session (`/tmp/kernel-tui-build.log`, pid in
+`/tmp/kernel-tui-build.pid`) and keep running if the TUI exits. `--status` prints
+a one-shot summary; `--help` prints usage.
+
 ## Build locally
 
 Quickest local workflow — configure (optional), sync latest CachyOS, incremental

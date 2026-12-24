@@ -22,7 +22,8 @@ Automated CI/CD for a custom **CachyOS BORE + Clang ThinLTO** kernel on Arch Lin
 ## Local
 
 ```bash
-./scripts/configure.sh      # prepare tree + open menuconfig; saves overrides
+./scripts/kernel-tui.py     # all-in-one TUI: status, configure, build, validate, install, rollback
+./scripts/configure.sh      # CLI: prepare tree + open menuconfig; saves overrides
 ./scripts/update-local.sh    # sync latest CachyOS → incremental build → install
 ./scripts/update-local.sh --no-install   # build/validate/package only
 ./scripts/self-test.sh       # fast checks; no kernel build
