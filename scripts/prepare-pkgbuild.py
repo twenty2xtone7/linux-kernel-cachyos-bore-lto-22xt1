@@ -105,6 +105,18 @@ def main() -> None:
             "    makedepends+=(clang llvm lld 'pahole>=1:1.32-2')",
             "    makedepends+=(clang llvm lld)",
         )
+        # No .BTF section when BTF is off, so bpftool cannot dump vmlinux.h.
+        # Skip header generation and omit vmlinux.h from the headers package.
+        text = replace_exact(
+            text,
+            "    make -C tools/bpf/bpftool vmlinux.h feature-clang-bpf-co-re=1\n",
+            "    # BTF disabled: skip tools/bpf/bpftool vmlinux.h generation\n",
+        )
+        text = replace_exact(
+            text,
+            "        localversion.* version vmlinux tools/bpf/bpftool/vmlinux.h\n",
+            "        localversion.* version vmlinux\n",
+        )
 
     # Optional ccache wrapper for clang.  Keep the rest of BUILD_FLAGS intact
     # so ThinLTO, lld and LLVM_IAS behavior stay unchanged.

@@ -22,6 +22,7 @@ source "$ROOT_DIR/scripts/lib.sh"
 
 SYNC=0 CLEAN=0 DRY_RUN=0 PREPARE_ONLY=0 SKIP_DEPS=0 PROFILE="" PREVIOUS_LOCK=""
 NO_CLEAN_FALLBACK=0 SKIP_PREPARE=0
+ORIG_ARGS=("$@")
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --sync) SYNC=1; shift ;;
@@ -43,6 +44,15 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 if [[ -n "$PROFILE" && "$PROFILE" != /* ]]; then PROFILE="$ROOT_DIR/$PROFILE"; fi
+# Hold idle/sleep/lid-switch inhibitor for the lifetime of local builds. Fails
+# open silently when systemd-inhibit/logind is unavailable (containers/CI).
+if [[ "${KERNEL_CI_INHIBIT:-0}" != "1" ]] && command -v systemd-inhibit >/dev/null 2>&1 \
+   && systemd-inhibit --what=idle:sleep:handle-lid-switch --mode=block \
+        --who=kernel-build --why="Building linux-cachyos-bolt-22xt1" true >/dev/null 2>&1; then
+    export KERNEL_CI_INHIBIT=1
+    exec systemd-inhibit --what=idle:sleep:handle-lid-switch --mode=block \
+        --who=kernel-build --why="Building linux-cachyos-bolt-22xt1" "$0" "${ORIG_ARGS[@]}"
+fi
 load_config "$PROFILE"
 if [[ -n "$PREVIOUS_LOCK" && "$PREVIOUS_LOCK" != /* ]]; then PREVIOUS_LOCK="$ROOT_DIR/$PREVIOUS_LOCK"; fi
 ensure_work_dirs
