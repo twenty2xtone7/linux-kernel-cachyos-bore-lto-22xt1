@@ -40,6 +40,7 @@ python3 "$ROOT_DIR/scripts/prepare-pkgbuild.py" \
     --upstream "$ROOT_DIR/upstream/linux-cachyos-bore/PKGBUILD" \
     --output "$gen" --pkg-name "$PKG_NAME" --kernel-suffix "$KERNEL_SUFFIX" \
     --lto-mode "$LTO_MODE" --processor-opt "$PROCESSOR_OPT" \
+    --localmodcfg yes --use-ccache yes \
     --custom-patch "$cp_file" >/dev/null
 python3 - "$gen" "$PKG_NAME" "$KERNEL_SUFFIX" <<'PY'
 import subprocess, sys, os
@@ -54,6 +55,7 @@ printf 'cpusched=%s\n' "$_cpusched"
 printf 'lto=%s\n' "$_use_llvm_lto"
 printf 'lto_suffix=%s\n' "$_use_lto_suffix"
 printf 'processor=%s\n' "$_processor_opt"
+printf 'localmodcfg=%s\n' "$_localmodcfg"
 printf 'has_sched_bore=%s\n' "$(declare -f prepare | grep -c SCHED_BORE)"
 printf 'custom_patch=%s\n' "$(printf '%s\n' "${source[@]}" | grep -c 'custom-patches/0001-self-test.patch')"
 printf 'flags=%s\n' "${BUILD_FLAGS[*]}"
@@ -73,6 +75,8 @@ assert vals["cpusched"] == "bore"
 assert vals["lto"] in ("thin", "full", "thin-dist")
 assert vals["lto_suffix"] == "yes"
 assert vals["processor"] == "generic_v3"
+assert vals["localmodcfg"] == "yes"
+assert "CC=ccache clang" in vals["flags"]
 assert int(vals["has_sched_bore"]) >= 1
 assert int(vals["custom_patch"]) == 1
 assert "KCFLAGS=-mtune=znver1" in vals["flags"]
@@ -126,7 +130,7 @@ keep = []
 for l in lines:
     if "CONFIG_LTO_NONE" in l:
         continue
-    if any(s in l for s in ("CONFIG_CACHY", "CONFIG_SCHED_BORE", "CONFIG_LTO_", "CONFIG_GENERIC_CPU=", "CONFIG_MZEN4", "CONFIG_X86_NATIVE_CPU", "CONFIG_X86_64_VERSION")):
+    if any(s in l for s in ("CONFIG_CACHY", "CONFIG_SCHED_BORE", "CONFIG_LTO_", "CONFIG_GENERIC_CPU=", "CONFIG_MZEN4", "CONFIG_X86_NATIVE_CPU", "CONFIG_X86_64_VERSION", "CONFIG_DEBUG_INFO")):
         keep.append(l)
 open(p, "w").write("\n".join(keep) + "\n")
 PY

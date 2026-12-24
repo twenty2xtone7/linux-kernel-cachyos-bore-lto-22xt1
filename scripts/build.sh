@@ -84,7 +84,7 @@ fi
 TRANSFORM_FP="$(files_fingerprint "$ROOT_DIR/scripts/prepare-pkgbuild.py" \
     "$ROOT_DIR/scripts/prepare-source.sh" "$ROOT_DIR/scripts/apply-custom-config.sh" \
     "$ROOT_DIR/scripts/verify-config.sh" "$ROOT_DIR/scripts/sync-kernel-tree.py")"
-BUILD_PARAMS_FP="$(sha256_string "pkg=${PKG_NAME}|suffix=${KERNEL_SUFFIX}|variant=${UPSTREAM_VARIANT}|lto=${LTO_MODE}|proc=${PROCESSOR_OPT}|kcf=${CUSTOM_KCFLAGS}")"
+BUILD_PARAMS_FP="$(sha256_string "pkg=${PKG_NAME}|suffix=${KERNEL_SUFFIX}|variant=${UPSTREAM_VARIANT}|lto=${LTO_MODE}|proc=${PROCESSOR_OPT}|kcf=${CUSTOM_KCFLAGS}|ccache=${USE_CCACHE}|localmodcfg=${LOCALMODCFG}")"
 CONFIG_FP="$(sha256_string "${CUSTOM_CONFIG_FP}|${OVERRIDES_CONFIG_FP}|${TRANSFORM_FP}|${BUILD_PARAMS_FP}")"
 
 CUSTOM_PATCHES=()
@@ -109,7 +109,7 @@ else
        ! command -v rustc >/dev/null 2>&1 || ! command -v pahole >/dev/null 2>&1; then
         die "missing toolchain command (run ./scripts/check-deps.sh)"
     fi
-    toolchain_blob="$( (clang --version 2>/dev/null | head -1; ld.lld --version 2>/dev/null | head -1; rustc --version 2>/dev/null | head -1; pahole --version 2>/dev/null | head -1) || true )"
+    toolchain_blob="$( (clang --version 2>/dev/null | head -1; ld.lld --version 2>/dev/null | head -1; rustc --version 2>/dev/null | head -1; pahole --version 2>/dev/null | head -1; if [[ "$USE_CCACHE" == "yes" ]]; then ccache --version 2>/dev/null | head -1; fi) || true )"
     TOOLCHAIN_FP="$(sha256_string "${toolchain_blob:-unknown}|$(uname -m)")"
 fi
 PREPARED_FP="$(sha256_string "source=${SOURCE_FP}|config=${CONFIG_FP}|patches=${CUSTOM_PATCH_FP}|toolchain=${TOOLCHAIN_FP}|pkgsource=${SOURCE_B2}")"
@@ -170,7 +170,8 @@ EOF
     python3 "$ROOT_DIR/scripts/prepare-pkgbuild.py" \
         --upstream "$ROOT_DIR/upstream/$UPSTREAM_DIR/PKGBUILD" \
         --output "$tmp/PKGBUILD" --pkg-name "$PKG_NAME" --kernel-suffix "$KERNEL_SUFFIX" \
-        --lto-mode "$LTO_MODE" --processor-opt "$PROCESSOR_OPT" "${cp_args[@]}" >/dev/null
+        --lto-mode "$LTO_MODE" --processor-opt "$PROCESSOR_OPT" \
+        --localmodcfg "$LOCALMODCFG" --use-ccache "$USE_CCACHE" "${cp_args[@]}" >/dev/null
     grep -qx "pkgbase=\"$PKG_NAME\"" "$tmp/PKGBUILD" || die "generated PKGBUILD package name check failed"
     log "dry run ok"
     exit 0
@@ -256,7 +257,8 @@ generate_pkgbuild() {
     python3 "$ROOT_DIR/scripts/prepare-pkgbuild.py" \
         --upstream "$ROOT_DIR/upstream/$UPSTREAM_DIR/PKGBUILD" \
         --output "$outfile" --pkg-name "$PKG_NAME" --kernel-suffix "$KERNEL_SUFFIX" \
-        --lto-mode "$LTO_MODE" --processor-opt "$PROCESSOR_OPT" "${cp_args[@]}"
+        --lto-mode "$LTO_MODE" --processor-opt "$PROCESSOR_OPT" \
+        --localmodcfg "$LOCALMODCFG" --use-ccache "$USE_CCACHE" "${cp_args[@]}"
 }
 
 PREPARE_EXTRA_ARGS=()

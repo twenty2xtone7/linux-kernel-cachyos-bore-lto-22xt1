@@ -35,9 +35,12 @@ load_config() {
     : "${GCC_SUFFIX:=no}"
     : "${PROCESSOR_OPT:=generic_v3}"
     : "${CUSTOM_KCFLAGS:=-mtune=znver1}"
-    : "${MAKE_JOBS:=3}"
-    : "${MAKE_LOAD:=3}"
+    : "${MAKE_JOBS:=7}"
+    : "${MAKE_LOAD:=7}"
     : "${LTO_LINK_JOBS:=1}"
+    : "${USE_CCACHE:=yes}"
+    : "${CCACHE_DIR:=${XDG_CACHE_HOME:-$HOME/.cache}/ccache}"
+    : "${LOCALMODCFG:=yes}"
     : "${WORK_ROOT:=${XDG_CACHE_HOME:-$HOME/.cache}/cachyos-kernel-ci}"
     : "${DIST_ROOT:=$ROOT_DIR/dist}"
 
@@ -54,10 +57,14 @@ load_config() {
     # Keep paths stable even when scripts are invoked from another cwd.
     if [[ "$WORK_ROOT" != /* ]]; then WORK_ROOT="$ROOT_DIR/$WORK_ROOT"; fi
     if [[ "$DIST_ROOT" != /* ]]; then DIST_ROOT="$ROOT_DIR/$DIST_ROOT"; fi
+    if [[ "$CCACHE_DIR" != /* ]]; then CCACHE_DIR="$ROOT_DIR/$CCACHE_DIR"; fi
+    case "$USE_CCACHE" in yes|no) ;; *) die "USE_CCACHE must be yes or no: $USE_CCACHE" ;; esac
+    case "$LOCALMODCFG" in yes|no) ;; *) die "LOCALMODCFG must be yes or no: $LOCALMODCFG" ;; esac
     export PKG_NAME KERNEL_SUFFIX UPSTREAM_REPO UPSTREAM_BRANCH UPSTREAM_DIR
     export UPSTREAM_PATCHES_REPO UPSTREAM_PATCHES_BRANCH UPSTREAM_VARIANT
     export LTO_MODE LTO_SUFFIX GCC_SUFFIX PROCESSOR_OPT CUSTOM_KCFLAGS
     export MAKE_JOBS MAKE_LOAD LTO_LINK_JOBS WORK_ROOT DIST_ROOT
+    export USE_CCACHE CCACHE_DIR LOCALMODCFG
     export ROOT_DIR
 }
 
@@ -111,6 +118,9 @@ files_fingerprint() {
 ensure_work_dirs() {
     mkdir -p "$WORK_ROOT/downloads" "$WORK_ROOT/builds"
     mkdir -p "$DIST_ROOT"
+    if [[ "$USE_CCACHE" == "yes" ]]; then
+        mkdir -p "$CCACHE_DIR"
+    fi
 }
 
 # Read the lock and print one value or fail with a readable error.

@@ -42,6 +42,8 @@ def main() -> None:
     ap.add_argument("--kernel-suffix", required=True)
     ap.add_argument("--lto-mode", required=True)
     ap.add_argument("--processor-opt", required=True)
+    ap.add_argument("--localmodcfg", choices=("yes", "no"), default="no")
+    ap.add_argument("--use-ccache", choices=("yes", "no"), default="no")
     ap.add_argument("--custom-patch", action="append", default=[], type=Path)
     args = ap.parse_args()
 
@@ -71,6 +73,44 @@ def main() -> None:
     if n != 1:
         die(f"could not pin _processor_opt (matches={n})")
 
+    # localmodconfig: trim modules to the local machine when enabled.  The
+    # generated prepare() uses modprobed.db when present and falls back to a
+    # snapshot of lsmod otherwise.
+    text = replace_exact(text, ': "${_localmodcfg:=no}"',
+                         f': "${{_localmodcfg:={args.localmodcfg}}}"')
+
+    # Optional ccache wrapper for clang.  Keep the rest of BUILD_FLAGS intact
+    # so ThinLTO, lld and LLVM_IAS behavior stay unchanged.
+    if args.use_ccache == "yes":
+        text = replace_exact(
+            text,
+            '    BUILD_FLAGS=(\n        CC=clang\n        LD=ld.lld\n        LLVM=1\n        LLVM_IAS=1\n    )',
+            '    BUILD_FLAGS=(\n        "CC=ccache clang"\n        LD=ld.lld\n        LLVM=1\n        LLVM_IAS=1\n    )',
+        )
+
+    old_localmod = '''    if [ "$_localmodcfg" = "yes" ]; then
+        if [ -e "$_localmodcfg_path" ]; then
+            echo "Running Steven Rostedt's make localmodconfig now"
+            make "${BUILD_FLAGS[@]}" LSMOD="${_localmodcfg_path}" localmodconfig
+        else
+            _die "No modprobed.db data found"
+        fi
+    fi'''
+    new_localmod = '''    if [ "$_localmodcfg" = "yes" ]; then
+        if [ ! -s "$_localmodcfg_path" ]; then
+            echo "No modprobed.db data found; capturing current lsmod"
+            _localmodcfg_path="$srcdir/lsmod.localmodconfig"
+            lsmod > "$_localmodcfg_path"
+        fi
+        if [ -s "$_localmodcfg_path" ]; then
+            echo "Running Steven Rostedt's make localmodconfig now"
+            make "${BUILD_FLAGS[@]}" LSMOD="${_localmodcfg_path}" localmodconfig
+        else
+            _die "No modprobed.db data found and lsmod snapshot is empty"
+        fi
+    fi'''
+    text = replace_exact(text, old_localmod, new_localmod)
+
     # 2. Unique package base and kernel uname.  Keep upstream's pkgname array
     # construction (main + headers) and package functions intact.
     text = replace_exact(text, 'pkgbase="linux-$_pkgsuffix"', f'pkgbase="{args.pkg_name}"')
@@ -91,7 +131,7 @@ def main() -> None:
         die("upstream PKGBUILD BUILD_FLAGS marker missing")
     inject = """
 # --- custom CI build settings (appended by scripts/prepare-pkgbuild.py) ---
-: "${MAKE_JOBS:=3}"
+: "${MAKE_JOBS:=7}"
 : "${CUSTOM_KCFLAGS:=-mtune=znver1}"
 : "${LLVM_PARALLEL_LINK_JOBS:=1}"
 if [ -n "${CUSTOM_KCFLAGS:-}" ]; then
@@ -129,8 +169,10 @@ fi
         f'_kernuname="${{pkgver}}-{args.kernel_suffix}"',
         ': "${_use_llvm_lto:=' + args.lto_mode + '}"',
         ': "${_cpusched:=bore}"',
+        f': "${{_localmodcfg:={args.localmodcfg}}}"',
         "SCHED_BORE",
         "LTO_CLANG",
+        "CC=ccache clang" if args.use_ccache == "yes" else "CC=clang",
     ):
         if required not in text:
             die(f"generated PKGBUILD missing required marker: {required!r}")

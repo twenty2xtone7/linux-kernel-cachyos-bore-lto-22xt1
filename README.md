@@ -37,8 +37,12 @@ On a new CachyOS release the new source is prepared in a temporary tree and
 delta-synced in: unchanged files keep their mtimes, changed files are touched,
 existing object files stay, so `make` rebuilds only what changed. Compiler/tree
 mismatches or a failed incremental build automatically fall back to a clean tree.
-Defaults: `MAKE_JOBS=3`, `LTO_LINK_JOBS=1`, `MAKE_LOAD=3`; override with
-`--jobs N --lto-jobs N --load N`. Validated builds go to `dist/` (previous builds retained).
+Defaults: `MAKE_JOBS=7`, `LTO_LINK_JOBS=1`, `MAKE_LOAD=7`; override with
+`--jobs N --lto-jobs N --load N`. Local builds use `ccache` (`USE_CCACHE=yes`,
+`CCACHE_DIR=~/.cache/ccache`) and `localmodconfig` (`LOCALMODCFG=yes`, uses
+`modprobed-db` if present or falls back to `lsmod`). Debug info/BTF are disabled
+in `config/custom.config` for fast builds. Validated builds go to `dist/`
+(previous builds retained).
 
 ## CI
 

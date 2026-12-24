@@ -32,9 +32,12 @@ Environment / flags:
 
 | flag | default | meaning |
 |---|---|---|
-| `--jobs` / `MAKE_JOBS` | 3 | compile jobs (`-j`) |
+| `--jobs` / `MAKE_JOBS` | 7 | compile jobs (`-j`) |
 | `--lto-jobs` / `LTO_LINK_JOBS` | 1 | `LLVM_PARALLEL_LINK_JOBS` for ThinLTO |
-| `--load` / `MAKE_LOAD` | 3 | make load average limit (`MAKEFLAGS=-l`) |
+| `--load` / `MAKE_LOAD` | 7 | make load average limit (`MAKEFLAGS=-l`) |
+| `USE_CCACHE` | yes | wrap clang with `ccache` (`no` to disable) |
+| `CCACHE_DIR` | `~/.cache/ccache` | persistent compiler cache |
+| `LOCALMODCFG` | yes | run `localmodconfig` (uses `modprobed-db`, else `lsmod`) |
 | `--work-dir` / `WORK_ROOT` | `~/.cache/cachyos-kernel-ci` | downloads/build trees |
 | `--dist-dir` / `DIST_ROOT` | `./dist` | validated published builds |
 | `--clean` | off | wipe current build tree before build |
@@ -92,9 +95,10 @@ Workflow `.github/workflows/kernel-ci.yml`:
   `upstream/` snapshot when changed and uploads `upstream-snapshot` artifact.
 - **Build** job only runs when `build=true` (upstream changed, force input,
   or push). It runs in `archlinux:base-devel` with `--privileged`, restores
-  `cache/kernel` via `actions/cache/restore`, installs deps, creates
-  unprivileged `builder` user, runs the same `scripts/build.sh` as local,
-  collects failure diagnostics (`scripts/collect-diagnostics.sh`), prunes
+  `cache/kernel` and `cache/ccache` via `actions/cache/restore`, installs deps
+  (`ccache` included), creates unprivileged `builder` user, runs the same
+  `scripts/build.sh` with `USE_CCACHE=yes` and `LOCALMODCFG=no` (CI keeps the
+  full module set), collects failure diagnostics (`scripts/collect-diagnostics.sh`), prunes
   temporary/legacy cache entries (`prune-cache.sh`), saves cache only on
   success, uploads logs/dist artifacts. Cache key is stable across upstream
   versions (hash of config/transform scripts/custom patches only), so a new
@@ -112,8 +116,8 @@ mismatch deletes only that build tree and performs a clean build. Cache keys
 include version + upstream fingerprint + config/transform hash; cache save is
 skipped on failure.
 
-Manual dispatch inputs: `force_build`, `release`, `install_kernel`, `make_jobs`,
-`lto_jobs`, `upstream_ref` (optional branch/tag/commit).
+Manual dispatch inputs: `force_build`, `release`, `install_kernel`, `make_jobs`
+(default `7`), `lto_jobs`, `upstream_ref` (optional branch/tag/commit).
 
 `install_kernel=true` runs `scripts/install-local.sh` inside the CI build
 container after validation, installing the package set with `pacman -U`,

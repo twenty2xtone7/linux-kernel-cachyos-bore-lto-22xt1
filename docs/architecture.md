@@ -78,7 +78,8 @@ present verbatim; otherwise build fails. This pins:
 
 ## Memory / parallel limits
 
-Defaults: `MAKE_JOBS=3`, `MAKE_LOAD=3`, `LTO_LINK_JOBS=1`.
+Defaults: `MAKE_JOBS=7`, `MAKE_LOAD=7`, `LTO_LINK_JOBS=1`; local builds use
+ccache and localmodconfig, with debug info/BTF disabled in `config/custom.config`.
 `CUSTOM_KCFLAGS` and `LLVM_PARALLEL_LINK_JOBS` are appended to the upstream
 `BUILD_FLAGS` by `scripts/prepare-pkgbuild.py`, and all `-j$(nproc)` calls in
 upstream `build()` are rewritten to `-j${MAKE_JOBS:-$(nproc)}`.

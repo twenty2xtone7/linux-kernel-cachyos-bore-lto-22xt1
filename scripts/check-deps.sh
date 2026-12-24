@@ -27,6 +27,9 @@ for d in lock.get("makedepends", []):
 PY
 )
 deps+=("base-devel")
+if [[ "$USE_CCACHE" == "yes" ]]; then
+    deps+=("ccache")
+fi
 missing_pkgs=()
 for dep in "${deps[@]}"; do
     if ! pacman -T "$dep" >/dev/null 2>&1; then
@@ -35,10 +38,13 @@ for dep in "${deps[@]}"; do
 done
 
 missing_cmds=()
-for c in bash make bzip2 gzip xz zstd tar patch curl git gpg b2sum sha256sum \
-         python3 bsdtar modinfo clang ld.lld llvm-ar llvm-nm llvm-objcopy llvm-strip \
-         pahole bc bison flex openssl perl rustc cargo bindgen cpio fakeroot \
-         makepkg file; do
+required_cmds=(bash make bzip2 gzip xz zstd tar patch curl git gpg b2sum sha256sum
+         python3 bsdtar modinfo clang ld.lld llvm-ar llvm-nm llvm-objcopy llvm-strip
+         pahole bc bison flex openssl perl rustc cargo bindgen cpio fakeroot
+         makepkg file)
+if [[ "$USE_CCACHE" == "yes" ]]; then required_cmds+=(ccache); fi
+if [[ "$LOCALMODCFG" == "yes" ]]; then required_cmds+=(lsmod); fi
+for c in "${required_cmds[@]}"; do
     if ! command -v "$c" >/dev/null 2>&1; then
         missing_cmds+=("$c")
     fi

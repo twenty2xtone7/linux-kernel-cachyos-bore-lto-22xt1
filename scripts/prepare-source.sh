@@ -63,7 +63,7 @@ export pkgdir="$startdir/pkg"
 mkdir -p "$pkgdir"
 
 # Make sure our build environment is exported for the PKGBUILD top-level.
-export MAKE_JOBS="${MAKE_JOBS:-3}"
+export MAKE_JOBS="${MAKE_JOBS:-7}"
 export CUSTOM_KCFLAGS="${CUSTOM_KCFLAGS:-}"
 export LLVM_PARALLEL_LINK_JOBS="${LTO_LINK_JOBS:-1}"
 

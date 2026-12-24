@@ -19,9 +19,9 @@ on:
         type: boolean
         default: false
       make_jobs:
-        description: Parallel make jobs
+        description: Parallel compile jobs
         type: string
-        default: '3'
+        default: '7'
       lto_jobs:
         description: ThinLTO link jobs (keep 1 on low-RAM hosts)
         type: string
@@ -192,7 +192,9 @@ jobs:
         id: cache-restore
         uses: actions/cache/restore@v4
         with:
-          path: cache/kernel
+          path: |
+            cache/kernel
+            cache/ccache
           key: ${{ needs.monitor.outputs.cache_key }}-${{ github.run_id }}
           restore-keys: |
             ${{ needs.monitor.outputs.cache_key }}-
@@ -205,7 +207,7 @@ jobs:
           pacman -S --noconfirm --needed \
             base-devel clang llvm lld pahole bc cpio gettext libelf openssl \
             rust rust-bindgen rust-src tar xxhash xz zlib zstd fakeroot file \
-            git curl gnupg python ca-certificates kmod mkinitcpio
+            git curl gnupg python ca-certificates kmod mkinitcpio ccache
 
       - name: Prepare unprivileged builder and workspace
         shell: bash
@@ -214,7 +216,8 @@ jobs:
           id builder >/dev/null 2>&1 || useradd -m -s /bin/bash builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
           chmod 440 /etc/sudoers.d/builder
-          mkdir -p "$GITHUB_WORKSPACE/cache/kernel" "$GITHUB_WORKSPACE/logs" "$GITHUB_WORKSPACE/dist"
+          mkdir -p "$GITHUB_WORKSPACE/cache/kernel" "$GITHUB_WORKSPACE/cache/ccache" \
+            "$GITHUB_WORKSPACE/logs" "$GITHUB_WORKSPACE/dist"
           chown -R builder:builder "$GITHUB_WORKSPACE"
           chmod +x "$GITHUB_WORKSPACE"/scripts/*.sh "$GITHUB_WORKSPACE"/scripts/*.py
 
@@ -222,9 +225,12 @@ jobs:
         id: build
         shell: bash
         env:
-          MAKE_JOBS: ${{ inputs.make_jobs || '3' }}
+          MAKE_JOBS: ${{ inputs.make_jobs || '7' }}
           LTO_LINK_JOBS: ${{ inputs.lto_jobs || '1' }}
-          MAKE_LOAD: ${{ inputs.make_jobs || '3' }}
+          MAKE_LOAD: ${{ inputs.make_jobs || '7' }}
+          USE_CCACHE: 'yes'
+          CCACHE_DIR: ${{ github.workspace }}/cache/ccache
+          LOCALMODCFG: 'no'
         run: |
           set -euo pipefail
           # Run makepkg as non-root; HOME must be writable for crate caches.
@@ -236,6 +242,9 @@ jobs:
             MAKE_JOBS="$MAKE_JOBS" \
             LTO_LINK_JOBS="$LTO_LINK_JOBS" \
             MAKE_LOAD="$MAKE_LOAD" \
+            USE_CCACHE="$USE_CCACHE" \
+            CCACHE_DIR="$CCACHE_DIR" \
+            LOCALMODCFG="$LOCALMODCFG" \
             bash -c 'cd "$1" && ./scripts/build.sh --previous-lock previous-lock.json' _ "$GITHUB_WORKSPACE" \
             > "$GITHUB_WORKSPACE/logs/ci-build.log" 2>&1
           rc=$?
@@ -278,7 +287,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          chown -R builder:builder "$GITHUB_WORKSPACE/cache/kernel" 2>/dev/null || true
+          chown -R builder:builder "$GITHUB_WORKSPACE/cache" 2>/dev/null || true
           ./scripts/prune-cache.sh --work-root "$GITHUB_WORKSPACE/cache/kernel" --keep 2
 
       - name: Upload build logs
@@ -297,7 +306,9 @@ jobs:
         if: success()
         uses: actions/cache/save@v4
         with:
-          path: cache/kernel
+          path: |
+            cache/kernel
+            cache/ccache
           key: ${{ needs.monitor.outputs.cache_key }}-${{ github.run_id }}
 
   release:
