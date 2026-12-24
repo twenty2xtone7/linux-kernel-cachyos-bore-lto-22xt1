@@ -35,9 +35,11 @@ check_exact "CONFIG_GENERIC_CPU=y" "generic CPU baseline"
 check_exact "# CONFIG_MZEN4 is not set" "not Zen4-only"
 check_exact "# CONFIG_X86_NATIVE_CPU is not set" "not native-only"
 check_exact "CONFIG_X86_64_VERSION=3" "x86-64-v3 baseline"
+check_exact "CONFIG_DEBUG_INFO_NONE=y" "debug info disabled"
 
 for forbidden in "CONFIG_LTO_NONE=y" "CONFIG_LTO_CLANG_FULL=y" "CONFIG_LTO_CLANG_THIN_DIST=y" \
-                 "CONFIG_X86_NATIVE_CPU=y" "CONFIG_MZEN4=y"; do
+                 "CONFIG_X86_NATIVE_CPU=y" "CONFIG_MZEN4=y" \
+                 "CONFIG_DEBUG_INFO=y" "CONFIG_DEBUG_INFO_BTF=y" "CONFIG_DEBUG_INFO_BTF_MODULES=y"; do
     if grep -qxF "$forbidden" "$CONFIG"; then
         warn "forbidden config option enabled: $forbidden"
         fail=1

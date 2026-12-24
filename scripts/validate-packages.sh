@@ -8,7 +8,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib.sh
 source "$ROOT_DIR/scripts/lib.sh"
 
-PKG_DIR="" REPORT="" PROFILE="" PKGVER_OVERRIDE="" PKGREL_OVERRIDE=""
+PKG_DIR="" REPORT="" PROFILE="" PKGVER_OVERRIDE="" PKGREL_OVERRIDE="" SKIP_CONFIG_PROFILE=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --pkg-dir) PKG_DIR="${2:?}"; shift 2 ;;
@@ -16,6 +16,7 @@ while [[ $# -gt 0 ]]; do
         --profile) PROFILE="${2:?}"; shift 2 ;;
         --pkgver) PKGVER_OVERRIDE="${2:?}"; shift 2 ;;
         --pkgrel) PKGREL_OVERRIDE="${2:?}"; shift 2 ;;
+        --skip-config-profile) SKIP_CONFIG_PROFILE=1; shift ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -103,7 +104,9 @@ check "headers package contains Module.symvers" grep -qxF "usr/lib/modules/${EXP
 check "headers package contains version" grep -qxF "usr/lib/modules/${EXPECTED_RELEASE}/build/version" "$TMP/headers.list"
 
 if bsdtar -xOf "$HEADERS_PKG" "usr/lib/modules/${EXPECTED_RELEASE}/build/.config" >"$TMP/kernel.config" 2>/dev/null; then
-    if ! "$ROOT_DIR/scripts/verify-config.sh" "$TMP/kernel.config" "$ROOT_DIR/config/custom.config" >>"$TMP/validation.log" 2>&1; then
+    if [[ "$SKIP_CONFIG_PROFILE" -eq 1 ]]; then
+        warn "skipping embedded config profile check (--skip-config-profile)"
+    elif ! "$ROOT_DIR/scripts/verify-config.sh" "$TMP/kernel.config" "$ROOT_DIR/config/custom.config" >>"$TMP/validation.log" 2>&1; then
         warn "embedded kernel config failed validation"; sed -n '1,80p' "$TMP/validation.log" >&2 || true; fail=1
     fi
 else

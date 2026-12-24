@@ -12,12 +12,13 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib.sh
 source "$ROOT_DIR/scripts/lib.sh"
 
-VERSION_DIR="" DRY_RUN=0 PROFILE=""
+VERSION_DIR="" DRY_RUN=0 PROFILE="" ALLOW_STALE_CONFIG=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --version) VERSION_DIR="${2:?}"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
         --profile) PROFILE="${2:?}"; shift 2 ;;
+        --allow-stale-config) ALLOW_STALE_CONFIG=1; shift ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -54,9 +55,13 @@ REP_PKGVER="${_rep_meta[0]:-}"
 REP_PKGREL="${_rep_meta[1]:-}"
 [[ -n "$REP_PKGVER" && -n "$REP_PKGREL" ]] || die "validation report missing pkgver/pkgrel"
 log "re-validating package set before install"
-"$ROOT_DIR/scripts/validate-packages.sh" --pkg-dir "$VERSION_DIR" \
-    --pkgver "$REP_PKGVER" --pkgrel "$REP_PKGREL" \
-    --profile "${PROFILE:-$ROOT_DIR/config/build.conf}"
+VALIDATE_ARGS=(--pkg-dir "$VERSION_DIR" --pkgver "$REP_PKGVER" --pkgrel "$REP_PKGREL"
+               --profile "${PROFILE:-$ROOT_DIR/config/build.conf}")
+if [[ "$ALLOW_STALE_CONFIG" -eq 1 ]]; then
+    warn "WARNING: --allow-stale-config set; embedded kernel config profile check will be skipped"
+    VALIDATE_ARGS+=(--skip-config-profile)
+fi
+"$ROOT_DIR/scripts/validate-packages.sh" "${VALIDATE_ARGS[@]}"
 
 LOCK="$(require_lock)"
 UPSTREAM_PKGBASE="$(lock_value "$LOCK" 'lock["upstream_pkgbase"]')"

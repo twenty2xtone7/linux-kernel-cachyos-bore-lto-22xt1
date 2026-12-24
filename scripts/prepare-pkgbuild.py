@@ -104,7 +104,7 @@ def main() -> None:
         fi
         if [ -s "$_localmodcfg_path" ]; then
             echo "Running Steven Rostedt's make localmodconfig now"
-            make "${BUILD_FLAGS[@]}" LSMOD="${_localmodcfg_path}" localmodconfig
+            make "${BUILD_FLAGS[@]}" LSMOD="${_localmodcfg_path}" localmodconfig < /dev/null
         else
             _die "No modprobed.db data found and lsmod snapshot is empty"
         fi

@@ -130,7 +130,7 @@ keep = []
 for l in lines:
     if "CONFIG_LTO_NONE" in l:
         continue
-    if any(s in l for s in ("CONFIG_CACHY", "CONFIG_SCHED_BORE", "CONFIG_LTO_", "CONFIG_GENERIC_CPU=", "CONFIG_MZEN4", "CONFIG_X86_NATIVE_CPU", "CONFIG_X86_64_VERSION", "CONFIG_DEBUG_INFO")):
+    if any(s in l for s in ("CONFIG_CACHY", "CONFIG_SCHED_BORE", "CONFIG_LTO_", "CONFIG_GENERIC_CPU=", "CONFIG_MZEN4", "CONFIG_X86_NATIVE_CPU", "CONFIG_X86_64_VERSION")):
         keep.append(l)
 open(p, "w").write("\n".join(keep) + "\n")
 PY
