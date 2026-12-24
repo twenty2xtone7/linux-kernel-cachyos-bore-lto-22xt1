@@ -18,6 +18,22 @@ done
 load_config "$PROFILE"
 require_cmd pacman python3
 
+module_btf_enabled() {
+    # BTF needs pahole; when debug info is disabled (DEBUG_INFO_NONE) neither
+    # the custom config nor saved overrides may enable BTF.
+    grep -qx 'CONFIG_DEBUG_INFO_NONE=y' "$ROOT_DIR/config/custom.config" || return 1
+    local f
+    for f in "$ROOT_DIR/config/custom.config" "$ROOT_DIR/config/overrides.config"; do
+        [[ -f "$f" ]] || continue
+        if grep -qE '^CONFIG_DEBUG_INFO(_BTF|_BTF_MODULES)?=y$|^CONFIG_DEBUG_INFO_BTF(_MODULES)?=y$' "$f"; then
+            return 1
+        fi
+    done
+    return 0
+}
+BTF_REQUIRED=1
+if module_btf_enabled; then BTF_REQUIRED=0; fi
+
 LOCK="$(require_lock)"
 mapfile -t deps < <(python3 - "$LOCK" <<'PY'
 import json, sys
@@ -26,6 +42,13 @@ for d in lock.get("makedepends", []):
     print(d)
 PY
 )
+if [[ "$BTF_REQUIRED" -eq 0 ]]; then
+    filtered=()
+    for dep in "${deps[@]}"; do
+        [[ "${dep%%[<>=]*}" == "pahole" ]] || filtered+=("$dep")
+    done
+    deps=("${filtered[@]}")
+fi
 deps+=("base-devel")
 if [[ "$USE_CCACHE" == "yes" ]]; then
     deps+=("ccache")
@@ -40,8 +63,9 @@ done
 missing_cmds=()
 required_cmds=(bash make bzip2 gzip xz zstd tar patch curl git gpg b2sum sha256sum
          python3 bsdtar modinfo clang ld.lld llvm-ar llvm-nm llvm-objcopy llvm-strip
-         pahole bc bison flex openssl perl rustc cargo bindgen cpio fakeroot
+         bc bison flex openssl perl rustc cargo bindgen cpio fakeroot
          makepkg file)
+if [[ "$BTF_REQUIRED" -eq 1 ]]; then required_cmds+=(pahole); fi
 if [[ "$USE_CCACHE" == "yes" ]]; then required_cmds+=(ccache); fi
 if [[ "$LOCALMODCFG" == "yes" ]]; then required_cmds+=(lsmod); fi
 for c in "${required_cmds[@]}"; do
