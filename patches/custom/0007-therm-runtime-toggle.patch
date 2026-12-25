@@ -1,0 +1,202 @@
+--- a/drivers/acpi/processor_perflib.c
++++ b/drivers/acpi/processor_perflib.c
+@@ -169,6 +169,69 @@
+ 		ignore_ppc = 0;
+ }
+ 
++/*
++ * Runtime _PPC override (cpufreq 'therm_ignore' attr).
++ *   ignore=1: remove the platform _PPC frequency cap right now.
++ *   ignore=0: re-read _PPC and re-apply the platform cap right now.
++ */
++void acpi_processor_set_ppc_ignore(int ignore)
++{
++	unsigned int cpu;
++
++	ignore_ppc = ignore ? 1 : 0;
++
++	for_each_possible_cpu(cpu) {
++		struct acpi_processor *pr = per_cpu(processors, cpu);
++		s32 qos_value = FREQ_QOS_MAX_DEFAULT_VALUE;
++
++		if (!pr || !pr->performance || !pr->performance->state_count)
++			continue;
++
++		if (!freq_qos_request_active(&pr->perflib_req)) {
++			struct cpufreq_policy *policy = cpufreq_cpu_get(cpu);
++
++			if (!policy)
++				continue;
++			freq_qos_add_request(&policy->constraints,
++					     &pr->perflib_req, FREQ_QOS_MAX,
++					     qos_value);
++			cpufreq_cpu_put(policy);
++		}
++
++		if (ignore_ppc) {
++			pr->performance_platform_limit = 0;
++			if (freq_qos_request_active(&pr->perflib_req))
++				freq_qos_update_request(&pr->perflib_req,
++							qos_value);
++		} else {
++			/*
++			 * Force a fresh _PPC evaluation against the no-limit
++			 * value so a repeated toggle re-reads the firmware.
++			 */
++			pr->performance_platform_limit = -1;
++			if (acpi_processor_get_platform_limit(pr))
++				pr->performance_platform_limit = 0;
++		}
++
++		if (cpu_online(cpu))
++			cpufreq_update_limits(cpu);
++	}
++}
++EXPORT_SYMBOL_GPL(acpi_processor_set_ppc_ignore);
++
++int acpi_processor_therm_ignored(void)
++{
++	return ignore_ppc == 1;
++}
++EXPORT_SYMBOL_GPL(acpi_processor_therm_ignored);
++
++void acpi_processor_set_therm_ignore(int ignore)
++{
++	acpi_processor_set_ppc_ignore(ignore);
++	acpi_processor_tpc_set_ignore(ignore);
++}
++EXPORT_SYMBOL_GPL(acpi_processor_set_therm_ignore);
++
+ void acpi_processor_ppc_init(struct cpufreq_policy *policy)
+ {
+ 	unsigned int cpu;
+
+--- a/drivers/acpi/processor_throttling.c
++++ b/drivers/acpi/processor_throttling.c
+@@ -1147,6 +1147,37 @@
+ 	return __acpi_processor_set_throttling(pr, state, force, false);
+ }
+ 
++/*
++ * Runtime _TPC override (cpufreq 'therm_ignore' attr).
++ *   ignore=1: remove BIOS throttling and force T0 (no duty-cycle throttle).
++ *   ignore=0: re-read _TPC and apply the platform throttling again.
++ */
++void acpi_processor_tpc_set_ignore(int ignore)
++{
++	unsigned int cpu;
++
++	ignore_tpc = ignore ? 1 : 0;
++
++	for_each_possible_cpu(cpu) {
++		struct acpi_processor *pr = per_cpu(processors, cpu);
++
++		if (!pr || !pr->flags.throttling || !cpu_online(cpu))
++			continue;
++
++		if (ignore_tpc) {
++			pr->throttling_platform_limit = 0;
++			if (pr->throttling.acpi_processor_set_throttling)
++				pr->throttling.acpi_processor_set_throttling(pr,
++									     0,
++									     true);
++		} else {
++			acpi_processor_get_platform_limit(pr);
++			acpi_processor_tstate_has_changed(pr);
++		}
++	}
++}
++EXPORT_SYMBOL_GPL(acpi_processor_tpc_set_ignore);
++
+ int acpi_processor_get_throttling_info(struct acpi_processor *pr)
+ {
+ 	int result = 0;
+
+--- a/include/acpi/processor.h
++++ b/include/acpi/processor.h
+@@ -318,6 +318,8 @@
+ #ifdef CONFIG_CPU_FREQ
+ extern bool acpi_processor_cpufreq_init;
+ void acpi_processor_ignore_ppc_init(void);
++void acpi_processor_set_therm_ignore(int ignore);
++int acpi_processor_therm_ignored(void);
+ void acpi_processor_ppc_init(struct cpufreq_policy *policy);
+ void acpi_processor_ppc_exit(struct cpufreq_policy *policy);
+ void acpi_processor_ppc_has_changed(struct acpi_processor *pr, int event_flag);
+@@ -327,6 +329,14 @@
+ {
+ 	return;
+ }
++static inline void acpi_processor_set_therm_ignore(int ignore)
++{
++	return;
++}
++static inline int acpi_processor_therm_ignored(void)
++{
++	return 0;
++}
+ static inline void acpi_processor_ppc_init(struct cpufreq_policy *policy)
+ {
+ 	return;
+@@ -383,6 +393,7 @@
+ int acpi_processor_get_throttling_info(struct acpi_processor *pr);
+ extern int acpi_processor_set_throttling(struct acpi_processor *pr,
+ 					 int state, bool force);
++void acpi_processor_tpc_set_ignore(int ignore);
+ /*
+  * Reevaluate whether the T-state is invalid after one cpu is
+  * onlined/offlined. In such case the flags.throttling will be updated.
+@@ -397,6 +408,11 @@
+ 	return 0;
+ }
+ 
++static inline void acpi_processor_tpc_set_ignore(int ignore)
++{
++	return;
++}
++
+ static inline int acpi_processor_get_throttling_info(struct acpi_processor *pr)
+ {
+ 	return -ENODEV;
+
+--- a/drivers/cpufreq/acpi-cpufreq.c
++++ b/drivers/cpufreq/acpi-cpufreq.c
+@@ -179,6 +179,30 @@
+ cpufreq_freq_attr_rw(cpb);
+ #endif
+ 
++static ssize_t store_therm_ignore(struct cpufreq_policy *policy,
++				  const char *buf, size_t count)
++{
++	unsigned int val = 0;
++	int ret;
++
++	ret = kstrtouint(buf, 10, &val);
++	if (ret || val > 1)
++		return -EINVAL;
++
++	cpus_read_lock();
++	acpi_processor_set_therm_ignore(val);
++	cpus_read_unlock();
++
++	return count;
++}
++
++static ssize_t show_therm_ignore(struct cpufreq_policy *policy, char *buf)
++{
++	return sprintf(buf, "%u\n", acpi_processor_therm_ignored());
++}
++
++cpufreq_freq_attr_rw(therm_ignore);
++
+ static int check_est_cpu(unsigned int cpuid)
+ {
+ 	struct cpuinfo_x86 *cpu = &cpu_data(cpuid);
+@@ -974,6 +998,7 @@
+ #ifdef CONFIG_X86_ACPI_CPUFREQ_CPB
+ 	&cpb,
+ #endif
++	&therm_ignore,
+ 	NULL,
+ };
+ 
