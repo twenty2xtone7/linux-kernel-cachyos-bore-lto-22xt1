@@ -1,16 +1,16 @@
 {
-  "fingerprint": "deeb20c2246827cd53ae683386c8922fa79c69e5a3cd2d06a1a306482c66c18f",
-  "generated_at": "2026-12-23T17:19:31Z",
+  "fingerprint": "abed9ef27b14a1c8ee5b3d2ee04531048638bd52c4443161a0d0af5d6d27e657",
+  "generated_at": "2026-12-25T09:11:28Z",
   "kernel_source": {
-    "asc_filename": "cachyos-7.4.0-1.tar.gz.asc",
-    "asc_local_path": "upstream/source/cachyos-7.4.0-1.tar.gz.asc",
-    "asc_sha256": "72cc59f100818271976133af5c6074474f1f4af60fc63c85d7f35335d522f5ba",
-    "asc_url": "https://github.com/CachyOS/linux/releases/download/cachyos-7.4.0-1/cachyos-7.4.0-1.tar.gz.asc",
-    "b2sum": "e8d03173e177b8312c00eb676f970031a40613b9fa3ba6142573b6e7b244ced3f8af4bc9521f274c99c90d68c3e7db9c4f2c2997ba2703fd27c828582341001a",
-    "filename": "cachyos-7.4.0-1.tar.gz",
+    "asc_filename": "cachyos-7.4.0-3.tar.gz.asc",
+    "asc_local_path": "upstream/source/cachyos-7.4.0-3.tar.gz.asc",
+    "asc_sha256": "f72471cb66e2e5eb848e003de4d7fc14f2d6314f817659d6ee2df5494985d492",
+    "asc_url": "https://github.com/CachyOS/linux/releases/download/cachyos-7.4.0-3/cachyos-7.4.0-3.tar.gz.asc",
+    "b2sum": "1c1fd757e0d0167a1e81e61e70db7164afa653f4cf965f9c1f379c4b06312659bdd95b1d85e0643b5dc67b72607025f640d62d5191245490b1fe1f5eb5bef188",
+    "filename": "cachyos-7.4.0-3.tar.gz",
     "signing_fpr": "FA8F4EED8E0A3C02E087A18E886DC30D41BCA90F",
-    "source_date_epoch": 1797835026,
-    "url": "https://github.com/CachyOS/linux/releases/download/cachyos-7.4.0-1/cachyos-7.4.0-1.tar.gz"
+    "source_date_epoch": 1798114387,
+    "url": "https://github.com/CachyOS/linux/releases/download/cachyos-7.4.0-3/cachyos-7.4.0-3.tar.gz"
   },
   "major": "7.4",
   "makedepends": [
@@ -35,8 +35,7 @@
     "zstd",
     "clang",
     "llvm",
-    "lld",
-    "pahole>=1:1.32-2"
+    "lld"
   ],
   "minor": "0",
   "patches": [
@@ -65,17 +64,17 @@
   "patches_commit": "54512f714f1a14813933fa7d3974fa47d09783ca",
   "patches_repo": "CachyOS/kernel-patches",
   "patchsource": "https://raw.githubusercontent.com/cachyos/kernel-patches/master/7.4",
-  "pkgrel": "1",
+  "pkgrel": "3",
   "pkgver": "7.4.0",
   "schema": 1,
-  "srcname": "cachyos-7.4.0-1",
-  "tagrel": "1",
+  "srcname": "cachyos-7.4.0-3",
+  "tagrel": "3",
   "upstream_branch": "master",
-  "upstream_commit": "22b77e2059d460eaeb9759f32b612a5ba2efc8cd",
+  "upstream_commit": "24673f8b02051128bcaa0fcfcc13f6dbb81edc36",
   "upstream_dir": "linux-cachyos-bore",
   "upstream_files": {
-    ".SRCINFO": "a1f3df10dc9544e9374cc2d9ce189d073b9e5dd3f87bf6cf66ffca07583c98e0",
-    "PKGBUILD": "36f23f52be6b958afc8203dc8f242a0cd6244df2a9b31b140658d7397dfe4c3d",
+    ".SRCINFO": "1185b222814fcc3ea8774af7ffe69ec8adab1f7b441216d928678dddcf4c552d",
+    "PKGBUILD": "026856dd25f8ac98a16dc75accc2f0e2676dd311af47899f1c089cb4025796db",
     "config": "48eb5d0298fbed4823bd4d5c37a82f681c220d533dee4fcc671f51521ee5464e"
   },
   "upstream_pkgbase": "linux-cachyos-bore-lto",
